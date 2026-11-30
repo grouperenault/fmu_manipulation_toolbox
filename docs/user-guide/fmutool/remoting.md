@@ -51,37 +51,61 @@ sequenceDiagram
     participant client as client.dll
     participant server as server.exe
     participant dll as model.dll
-    Note over importer,dll: Initialization
-    importer->>client: fmi2Initialize
+    Note over importer,dll: Instantiation
+    importer->>+client: fmi2Instantiate
     client->>+server: spawn
-    server->>-client: acknowledge
-    client->>server:RPC_fmi2Initialize
+    server->>-client: ready
+    client->>server: RPC_fmi2Instantiate
     server->>dll: load
-    server->>+dll: fmi2Initialize
-    dll->>-server: fmi2Component (server_t *)
+    server->>+dll: fmi2Instantiate (CoSimulation)
+    dll->>-server: fmi2Component
     server->>client: status
-    client->>importer: fmi2Component (client_t*)
-    Note over importer,dll: Main loop until fmi2FreeInstance
-    importer->>+client: fmi2SetXXX
+    client->>-importer: fmi2Component (client_t *)
+    Note over importer,dll: Initialization
+    importer->>+client: fmi2SetupExperiment
+    client->>server: RPC_fmi2SetupExperiment
+    server->>dll: fmi2SetupExperiment
+    server->>client: status
     client->>-importer: status
-    importer->>+client: fmi2GetXXX
-    client->>-importer: values
-    importer->>client: fmi2DoStep
-    client->>server: values
-    client->>server: RPC_fmi2DoStep
-    server->>+dll: fmiSetXXX
-    server->>+dll: fmi2DoStep
-    dll->>-server: status
-    server->>+dll: fmiGetXXX
+    importer->>+client: fmi2SetXXX
+    client->>-importer: status (values cached by the client)
+    importer->>+client: fmi2EnterInitializationMode
+    client->>server: values set by the importer
+    client->>server: RPC_fmi2EnterInitializationMode
+    server->>dll: fmi2EnterInitializationMode
+    server->>dll: fmi2SetXXX (changed values)
+    server->>dll: fmi2GetXXX (all values)
     server->>client: values
     server->>client: status
-    client->>importer: status
+    client->>-importer: status
+    importer->>+client: fmi2ExitInitializationMode
+    client->>server: RPC_fmi2ExitInitializationMode
+    server->>dll: fmi2ExitInitializationMode
+    server->>client: status
+    client->>-importer: status
+    Note over importer,dll: Main loop until fmi2FreeInstance
+    importer->>+client: fmi2SetXXX
+    client->>-importer: status (values cached by the client)
+    importer->>+client: fmi2GetXXX
+    client->>-importer: values (from the cache of the client)
+    importer->>+client: fmi2DoStep
+    client->>server: values set by the importer
+    client->>server: RPC_fmi2DoStep
+    server->>dll: fmi2SetXXX (changed values)
+    server->>+dll: fmi2DoStep
+    dll->>-server: status
+    server->>dll: fmi2GetXXX (all values)
+    server->>client: values
+    server->>client: status
+    client->>-importer: status
 ```
 
 ### Performances
 
 To improve performance, this implementation minimize the number of Inter Process Communication calls. So that,
-values of signal of the DLL are cached on client side in local buffers.
+values of signal of the DLL are cached on client side in local buffers: `fmi2SetXXX` and `fmi2GetXXX` do not call
+the server. The values go through the shared memory: those set by the importer reach the DLL with the next
+`fmi2EnterInitializationMode` or `fmi2DoStep`, which read all the values back into the cache.
 
 
 ### How does it work?
