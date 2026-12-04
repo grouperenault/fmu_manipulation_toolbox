@@ -23,13 +23,14 @@ be written through the logger of the importer.
 | P1 — Relay by a parent      | A nested container sends its trace to the logger of its parent (`logger_embedded_fmu2/3`): the relay **keeps the category `Trace`**; any other category stays mapped to `Info`/`Error` (the categories of a third-party FMU are not declared by the container). |
 | P2 — Line prefix            | The `[<container instance>]` prefix is **dropped**: `t=<time> '<fmu>' > fmi2DoStep(...)`. The FMI-2 logger gets the instance name, and the relay prefixes the messages of a nested container with its FMU name. |
 | P3 — Propagated categories  | `nCategories = 0` (all categories) to the embedded FMUs. The containers keep ignoring the categories they receive (trace on ⇔ debug on). |
+| Refused propagation         | An embedded FMU that does not return OK to `fmi*SetDebugLogging`: a warning is logged, the propagation goes on with the next FMUs, and the container returns `fmi*Warning`. The trace toggles anyway. |
 | P4 — Tests                  | **Automated tests**: a native test in `container_tests` (hook at instantiation with `loggingOn`, unhook/hook by `SetDebugLogging`, `Trace` messages received by the test logger, truncation marker), plus the `Trace` category in the tests of `builder.py`. |
 
 ## Design
 
 ### `container/trace.h`
 - No `FMI_TRACE`, no `TRACE_FILENAME`, no `TRACE_HOOK`/`TRACE_UNHOOK` macros: plain prototypes
-  `trace_hook(fmu_t *)`, `trace_unhook(fmu_t *)`, and `trace_set(container_t *, int on)`.
+  `trace_hook(fmu_t *)` and `trace_unhook(fmu_t *)`, and `TRACE_LINE_MAX_LEN`.
 
 ### `container/logger.c` / `logger.h`
 - New `logger_trace(const logger_t *logger, const char *message)`: sends `message` as is with the status OK and
@@ -43,7 +44,11 @@ be written through the logger of the importer.
   `vsnprintf`; once it is full, the end is replaced by `...` and the next appends are ignored. The `>` line is
   sent before the call and the `<` line after it, each by `logger_trace()`. `TRACE_PRINTF`/`fputc` disappear.
 - **Escaping**: unchanged in this plan (review point 4 handled separately if requested).
-- **`trace_set(container, on)`**: for each FMU loaded in the container:
+- `fmi2SetDebugLogging` / `fmi3SetDebugLogging` of the embedded FMUs are wrapped too.
+
+### `container/container.c`
+- **`container_set_debug_logging(container, on)`** (instead of a `trace_set()` in `trace.c`, as the other loops
+  over the FMUs, e.g. `container_terminate()`): for each FMU of the container:
   - on: `trace_hook(fmu)`, then propagate `fmi*SetDebugLogging(on)` (so the call is traced);
   - off: propagate `fmi*SetDebugLogging(off)` (traced), then `trace_unhook(fmu)`.
   The propagation goes through a new `fmuSetDebugLogging()` in `fmu.c` (skipped when the optional function is
@@ -53,7 +58,8 @@ be written through the logger of the importer.
 ### Hooks in the container
 - `fmu.c`: `fmu_map_functions()` calls `trace_hook(fmu)` when `fmu->container->logger.debug` (the logger is
   initialized before `config_container()`, which loads the FMUs). `fmu_unload()` calls `trace_unhook(fmu)` as today.
-- `fmi2.c` / `fmi3.c`: `fmi*SetDebugLogging` sets `logger.debug` then calls `trace_set(container, loggingOn)`.
+- `fmi2.c` / `fmi3.c`: `fmi*SetDebugLogging` calls `container_set_debug_logging()`, which sets `logger.debug`
+  (before the propagation when on, after it when off, so that the propagation is traced).
 - The embedded FMUs are instantiated with `loggingOn = logger.debug` (unchanged), so the nested containers start
   with the trace of their parent.
 
@@ -66,7 +72,7 @@ be written through the logger of the importer.
    with truncation, the conditional hook in `fmu_map_functions()`, the warning on a failed hook. Build, run
    `ctest`.
    *Commit*: `container: FMI call trace enabled by the debug mode, written to the logger (category Trace)`
-2. **Dynamic toggle and propagation**: `trace_set()`, `fmuSetDebugLogging()`, the calls in `fmi2.c`/`fmi3.c`,
+2. **Dynamic toggle and propagation**: `container_set_debug_logging()`, `fmuSetDebugLogging()`, the calls in `fmi2.c`/`fmi3.c`,
    relay of the `Trace` category. Build, run `ctest`.
    *Commit*: `container: fmi*SetDebugLogging toggles the FMI call trace and is propagated to the embedded FMUs`
 3. **`Trace` log category** in `builder.py` and its tests; rebuild the runtime binaries of the package.

@@ -49,7 +49,8 @@ fmi3Status fmi3SetDebugLogging(fmi3Instance instance,
     (void)nCategories; /* unused parameter */
     (void)categories; /* unused parameter */
 
-    container->logger.debug = loggingOn;
+    if (!container_set_debug_logging(container, loggingOn != fmi3False))
+        return fmi3Warning;
 
     return fmi3OK;
 }

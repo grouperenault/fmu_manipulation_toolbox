@@ -571,6 +571,7 @@ extern fmu_status_t fmuInstantiateModelExchange(fmu_t *fmu, fmi2String instanceN
 extern void fmuFreeInstance(const fmu_t *fmu);
 extern fmu_status_t fmuTerminate(const fmu_t *fmu);
 extern fmu_status_t fmuReset(const fmu_t *fmu);
+extern fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on);
 extern fmu_status_t fmuGetBooleanStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Boolean* value);
 extern fmu_status_t fmuGetRealStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Real* value);
 extern fmu_status_t fmuEnterEventMode(const fmu_t *fmu);

@@ -295,6 +295,21 @@ static void trace_ ## name(trace_instance ## V ## _t instance) {                
 }
 
 
+#define TRACE_SET_DEBUG_LOGGING(V, name)                                                            \
+static fmi ## V ## Status trace_ ## name(trace_instance ## V ## _t instance, fmi ## V ## Boolean loggingOn, \
+                                         size_t nCategories, const char *const categories[]) {        \
+    TRACE_ENTRY(instance, fmi ## V ## Fatal, #name)                                                 \
+    trace_call(&line, entry, #name);                                                                \
+    TRACE_PRINTF("loggingOn=%d, nCategories=%zu", (int)loggingOn, nCategories);                     \
+    trace_array_string(&line, "categories", categories, nCategories);                               \
+    trace_call_end(&line);                                                                          \
+    const fmi ## V ## Status status = entry->real.version_ ## V . name(instance, loggingOn, nCategories, categories); \
+    trace_return(&line, entry, #name, trace_status ## V(status));                                   \
+    trace_line_end(&line);                                                                          \
+    return status;                                                                                  \
+}
+
+
 #define TRACE_SET_TIME(V, name)                                                                     \
 static fmi ## V ## Status trace_ ## name(trace_instance ## V ## _t instance, double time) {         \
     TRACE_ENTRY(instance, fmi ## V ## Fatal, #name)                                                 \
@@ -369,6 +384,7 @@ static fmi2Component trace_fmi2Instantiate(fmi2String instanceName, fmi2Type fmu
 }
 
 TRACE_FREE_INSTANCE(2, fmi2FreeInstance)
+TRACE_SET_DEBUG_LOGGING(2, fmi2SetDebugLogging)
 
 
 static fmi2Status trace_fmi2SetupExperiment(fmi2Component c, fmi2Boolean toleranceDefined, fmi2Real tolerance,
@@ -519,6 +535,7 @@ TRACE_GET_REALS(2, fmi2GetContinuousStates, "x")
 
 /* The FMI-2 functions called by fmu.c */
 #define TRACE_FMI2_FUNCTIONS(X)         \
+    X(fmi2SetDebugLogging)              \
     X(fmi2Instantiate)                  \
     X(fmi2FreeInstance)                 \
     X(fmi2SetupExperiment)              \
@@ -612,6 +629,7 @@ static fmi3Instance trace_fmi3InstantiateModelExchange(fmi3String instanceName, 
 }
 
 TRACE_FREE_INSTANCE(3, fmi3FreeInstance)
+TRACE_SET_DEBUG_LOGGING(3, fmi3SetDebugLogging)
 
 
 static fmi3Status trace_fmi3EnterInitializationMode(fmi3Instance instance, fmi3Boolean toleranceDefined,
@@ -865,6 +883,7 @@ TRACE_GET_REALS(3, fmi3GetContinuousStates,            "x")
 
 /* The FMI-3 functions called by fmu.c */
 #define TRACE_FMI3_FUNCTIONS(X)             \
+    X(fmi3SetDebugLogging)                  \
     X(fmi3InstantiateCoSimulation)          \
     X(fmi3InstantiateModelExchange)         \
     X(fmi3FreeInstance)                     \
@@ -918,6 +937,7 @@ TRACE_GET_REALS(3, fmi3GetContinuousStates,            "x")
 
 #undef TRACE_NO_ARGUMENT
 #undef TRACE_FREE_INSTANCE
+#undef TRACE_SET_DEBUG_LOGGING
 #undef TRACE_SET_TIME
 #undef TRACE_SET_REALS
 #undef TRACE_GET_REALS

@@ -72,13 +72,21 @@ void logger_trace(const logger_t *logger, const char *message) {
 }
 
 
+/* Category of a message relayed from an embedded FMU: the trace of a nested container keeps its category, the other
+   categories are not declared by the container. */
+static const char *logger_relayed_category(int level, const char *category) {
+    if (category && (strcmp(category, LOGGER_CATEGORY_TRACE) == 0))
+        return LOGGER_CATEGORY_TRACE;
+    return logger_category(level);
+}
+
+
 /*
  * These two funcions are given to loaded FMU's to use the logger of their container
  */
 void logger_embedded_fmu2(void *fmu, fmi2String instanceName, fmi2Status status,
                           fmi2String category, fmi2String message, ...) {
     (void)instanceName; /* unused parameter */
-    (void)category; /* unused parameter */
     const logger_t *logger = &((fmu_t *)fmu)->container->logger;
 
     if ((status != 0) || (logger->debug)) {
@@ -89,21 +97,20 @@ void logger_embedded_fmu2(void *fmu, fmi2String instanceName, fmi2Status status,
         vsnprintf(buffer+strlen(buffer), sizeof(buffer)-strlen(buffer), message, ap);
         va_end(ap);
 
-        logger_log(logger, status, logger_category(status), buffer);
+        logger_log(logger, status, logger_relayed_category(status, category), buffer);
     }
     return;
 }
 
 
 void logger_embedded_fmu3(void * fmu, fmi3Status status, fmi3String category, fmi3String message) {
-    (void)category; /* unused parameter */
     const logger_t *logger = &((fmu_t *)fmu)->container->logger;
 
     if ((status != 0) || (logger->debug)) {
         char buffer[4096];
         snprintf(buffer, sizeof(buffer), "%s: %s", ((fmu_t *)fmu)->name, message);
 
-        logger_log(logger, status, logger_category(status), buffer);
+        logger_log(logger, status, logger_relayed_category(status, category), buffer);
     }
     return;
 }

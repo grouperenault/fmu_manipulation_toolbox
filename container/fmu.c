@@ -1558,6 +1558,27 @@ fmu_status_t fmuTerminate(const fmu_t *fmu) {
 }
 
 
+/* Debug mode of the FMU, all categories: nothing to do if it is not instantiated or does not export the function. */
+fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on) {
+    fmu_status_t status = FMU_STATUS_OK;
+
+    if (!fmu->component)
+        return status;
+    if (fmu->fmi_version == 2) {
+        if (fmu->fmi_functions.version_2.fmi2SetDebugLogging &&
+            (fmu->fmi_functions.version_2.fmi2SetDebugLogging(fmu->component, on ? fmi2True : fmi2False, 0, NULL)
+             != fmi2OK))
+            status = FMU_STATUS_ERROR;
+    } else {
+        if (fmu->fmi_functions.version_3.fmi3SetDebugLogging &&
+            (fmu->fmi_functions.version_3.fmi3SetDebugLogging(fmu->component, on ? fmi3True : fmi3False, 0, NULL)
+             != fmi3OK))
+            status = FMU_STATUS_ERROR;
+    }
+    return status;
+}
+
+
 fmu_status_t fmuReset(const fmu_t *fmu) {
     fmu_status_t status = FMU_STATUS_ERROR;
 
