@@ -12,6 +12,8 @@ extern "C" {
 #define LOGGER_LEVEL_WARNING    1   /* fmi2Warning or fmi3Warning */
 #define LOGGER_LEVEL_ERROR      3   /* fmi2Error or fmi3Error */
 
+#define LOGGER_CATEGORY_TRACE   "Trace" /* trace of the FMI calls to the embedded FMUs (trace.c) */
+
 
 /*---------------------------------------------------------------------------
              L O G G E R _ F U N C T I O N _ T Y P E _ T
@@ -46,6 +48,8 @@ extern void logger_init(logger_t *logger, fmu_version_t version, logger_function
 /* logger may be NULL: no message is sent. */
 extern void logger_message(const logger_t *logger, int level, const char *message, ...)
     __attribute__((__format__(__printf__, 3, 4)));
+/* Sends a message of the category "Trace", as is, in the debug mode only. logger may be NULL. */
+extern void logger_trace(const logger_t *logger, const char *message);
 extern void logger_embedded_fmu2(void *fmu, fmi2String instanceName,
                                  fmi2Status status, fmi2String category, fmi2String message, ...) __attribute__((__format__(__printf__, 5, 6)));
 extern void logger_embedded_fmu3(void *fmu,

@@ -642,8 +642,9 @@ static int fmu_map_functions(fmu_t *fmu, fmu_version_t fmi_version, fmu_kind_t k
 #undef ME_MAP
     }
 
-    if (status == 0)
-        TRACE_HOOK(fmu);
+    /* the logger is initialized before the FMUs are loaded */
+    if ((status == 0) && fmu->container->logger.debug)
+        trace_hook(fmu);
 
     return status;
 }
@@ -743,7 +744,7 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
 void fmu_unload(fmu_t *fmu) {
     const logger_t *logger = &fmu->container->logger;
     LOGGER_DEBUG("Unloading FMU '%s'.", fmu->name);
-    TRACE_UNHOOK(fmu);
+    trace_unhook(fmu);
     /* and finally unload the library */
     if (library_unload(fmu->library)) {
         LOGGER_ERROR("Cannot unload the library of FMU '%s'.", fmu->name);
