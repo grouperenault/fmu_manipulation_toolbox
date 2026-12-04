@@ -911,6 +911,8 @@ class FMUContainer:
         log_categories = ET.SubElement(root, "LogCategories")
         ET.SubElement(log_categories, "Category", {"name": "Info", "description": "Info log messages."})
         ET.SubElement(log_categories, "Category", {"name": "Error", "description": "Error log messages."})
+        ET.SubElement(log_categories, "Category", {"name": "Trace",
+                                                   "description": "Trace of the FMI calls to the embedded FMUs."})
 
         default_experiment = {"stepSize": str(step_size)}
         if start_time is not None:
