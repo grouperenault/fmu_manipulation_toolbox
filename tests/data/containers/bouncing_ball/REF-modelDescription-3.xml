@@ -32,7 +32,7 @@
               description="Info log messages." />
     <Category name="Error"
               description="Error log messages." />
-    <Category name="Trace"
+    <Category name="logFmiCalls"
               description="Trace of the FMI calls to the embedded FMUs." />
   </LogCategories>
 

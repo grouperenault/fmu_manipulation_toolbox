@@ -3,7 +3,7 @@
  *
  * The FMI functions of each embedded FMU (fmu->fmi_functions) are replaced by wrappers once they are mapped. Each
  * wrapper sends a '>' line with the inputs, calls the real function, then sends a '<' line with the status and the
- * outputs, to the logger of the container (category "Trace"). The FMU is found from its instance (fmu->component),
+ * outputs, to the logger of the container (category "logFmiCalls"). The FMU is found from its instance (fmu->component),
  * or from the environment given to fmi*Instantiate.
  */
 #include <inttypes.h>

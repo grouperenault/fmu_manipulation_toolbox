@@ -3,7 +3,7 @@
 
 /*
  * Trace of the FMI calls made to the embedded FMUs, enabled by the debug mode of the container (loggingOn of
- * fmi*Instantiate). Each call gives two messages of the category "Trace" to the logger of the importer.
+ * fmi*Instantiate). Each call gives two messages of the category "logFmiCalls" to the logger of the importer.
  */
 
 #	ifdef __cplusplus
