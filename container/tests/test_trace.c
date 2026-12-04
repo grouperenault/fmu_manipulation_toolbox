@@ -17,6 +17,7 @@ typedef struct {
     int             nb_trace;                       /* messages of the category Trace */
     int             nb_info;                        /* messages of the category Info */
     char            last_trace[2 * TRACE_LINE_MAX_LEN];
+    char            last_call[2 * TRACE_LINE_MAX_LEN];     /* last '>' line */
 } trace_environment_t;
 
 
@@ -30,6 +31,8 @@ static void test_trace_logger(fmi2ComponentEnvironment environment, fmi2String i
         va_start(ap, message);
         vsnprintf(env->last_trace, sizeof(env->last_trace), message, ap);
         va_end(ap);
+        if (strstr(env->last_trace, "' > "))
+            strcpy(env->last_call, env->last_trace);
         env->nb_trace += 1;
     } else if (strcmp(category, "Info") == 0) {
         env->nb_info += 1;
@@ -82,6 +85,7 @@ int test_trace_debug_mode(void) {
     container_t *container = instantiate(&env, &functions, fmi2True);
     TEST_ASSERT(container != NULL);
     TEST_ASSERT(env.nb_trace >= 2);                 /* fmi2Instantiate of the embedded FMU, at least */
+    TEST_ASSERT(starts_with(env.last_trace, "t=0 'stub.fmu' < fmi2Instantiate: instance=0"));
 
     const fmu_t *fmu = &container->fmu[0];
     const fmi2ValueReference vr[2] = { 3, 5 };
@@ -100,8 +104,19 @@ int test_trace_debug_mode(void) {
     TEST_ASSERT(fmu->fmi_functions.version_2.fmi2GetReal(fmu->component, &wrong, 1, read) == fmi2Error);
     TEST_ASSERT(strcmp(env.last_trace, "t=0 'stub.fmu' < fmi2GetReal: status=fmi2Error") == 0);
 
+    /* the name of the status kind, or its value if it is unknown */
+    fmi2Boolean terminated;
+    TEST_ASSERT(fmu->fmi_functions.version_2.fmi2GetBooleanStatus(fmu->component, fmi2Terminated, &terminated)
+                == fmi2OK);
+    TEST_ASSERT(strcmp(env.last_call, "t=0 'stub.fmu' > fmi2GetBooleanStatus(s=fmi2Terminated)") == 0);
+    TEST_ASSERT(strcmp(env.last_trace, "t=0 'stub.fmu' < fmi2GetBooleanStatus: status=fmi2OK, value=0") == 0);
+    fmi2Real time;
+    TEST_ASSERT(fmu->fmi_functions.version_2.fmi2GetRealStatus(fmu->component, (fmi2StatusKind)7, &time) == fmi2OK);
+    TEST_ASSERT(strcmp(env.last_call, "t=0 'stub.fmu' > fmi2GetRealStatus(s=?(7))") == 0);
+
+    /* a function without status: nothing after its name */
     fmi2FreeInstance(container);
-    TEST_ASSERT(starts_with(env.last_trace, "t=0 'stub.fmu' < fmi2FreeInstance"));
+    TEST_ASSERT(strcmp(env.last_trace, "t=0 'stub.fmu' < fmi2FreeInstance") == 0);
 
     return 0;
 }

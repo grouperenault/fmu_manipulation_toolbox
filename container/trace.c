@@ -160,8 +160,6 @@ static void trace_return(trace_line_t *line, const trace_entry_t *entry, const c
     trace_line(line, entry, '<', function);
     if (status)
         trace_printf(line, ": status=%s", status);
-    else
-        trace_printf(line, ":");
 }
 
 
@@ -203,6 +201,28 @@ static const char *trace_status3(fmi3Status status) {
         case fmi3Fatal:     return "fmi3Fatal";
     }
     return "?";
+}
+
+
+/* NULL for an unknown value */
+static const char *trace_status_kind2(fmi2StatusKind s) {
+    switch (s) {
+        case fmi2DoStepStatus:          return "fmi2DoStepStatus";
+        case fmi2PendingStatus:         return "fmi2PendingStatus";
+        case fmi2LastSuccessfulTime:    return "fmi2LastSuccessfulTime";
+        case fmi2Terminated:            return "fmi2Terminated";
+    }
+    return NULL;
+}
+
+
+/* "s=<name of the status kind>", or "s=?(<value>)" */
+static void trace_status_kind_argument2(trace_line_t *line, fmi2StatusKind s) {
+    const char *name = trace_status_kind2(s);
+    if (name)
+        trace_printf(line, "s=%s", name);
+    else
+        trace_printf(line, "s=?(%d)", (int)s);
 }
 
 
@@ -378,7 +398,7 @@ static fmi2Component trace_fmi2Instantiate(fmi2String instanceName, fmi2Type fmu
                                                                     fmuResourceLocation, functions, visible,
                                                                     loggingOn);
     trace_return(&line, entry, "fmi2Instantiate", NULL);
-    TRACE_PRINTF(" instance=%p", component);
+    TRACE_PRINTF(": instance=%p", component);
     trace_line_end(&line);
     return component;
 }
@@ -469,7 +489,7 @@ static fmi2Status trace_fmi2DoStep(fmi2Component c, fmi2Real currentCommunicatio
 static fmi2Status trace_fmi2GetBooleanStatus(fmi2Component c, const fmi2StatusKind s, fmi2Boolean *value) {
     TRACE_ENTRY(c, fmi2Fatal, "fmi2GetBooleanStatus")
     trace_call(&line, entry, "fmi2GetBooleanStatus");
-    TRACE_PRINTF("s=%d", (int)s);
+    trace_status_kind_argument2(&line, s);
     trace_call_end(&line);
     const fmi2Status status = entry->real.version_2.fmi2GetBooleanStatus(c, s, value);
     trace_return(&line, entry, "fmi2GetBooleanStatus", trace_status2(status));
@@ -483,7 +503,7 @@ static fmi2Status trace_fmi2GetBooleanStatus(fmi2Component c, const fmi2StatusKi
 static fmi2Status trace_fmi2GetRealStatus(fmi2Component c, const fmi2StatusKind s, fmi2Real *value) {
     TRACE_ENTRY(c, fmi2Fatal, "fmi2GetRealStatus")
     trace_call(&line, entry, "fmi2GetRealStatus");
-    TRACE_PRINTF("s=%d", (int)s);
+    trace_status_kind_argument2(&line, s);
     trace_call_end(&line);
     const fmi2Status status = entry->real.version_2.fmi2GetRealStatus(c, s, value);
     trace_return(&line, entry, "fmi2GetRealStatus", trace_status2(status));
@@ -597,7 +617,7 @@ static fmi3Instance trace_fmi3InstantiateCoSimulation(fmi3String instanceName, f
         requiredIntermediateVariables, nRequiredIntermediateVariables, instanceEnvironment, logMessage,
         intermediateUpdate);
     trace_return(&line, entry, "fmi3InstantiateCoSimulation", NULL);
-    TRACE_PRINTF(" instance=%p", instance);
+    TRACE_PRINTF(": instance=%p", instance);
     trace_line_end(&line);
     return instance;
 }
@@ -623,7 +643,7 @@ static fmi3Instance trace_fmi3InstantiateModelExchange(fmi3String instanceName, 
     fmi3Instance instance = entry->real.version_3.fmi3InstantiateModelExchange(
         instanceName, instantiationToken, resourcePath, visible, loggingOn, instanceEnvironment, logMessage);
     trace_return(&line, entry, "fmi3InstantiateModelExchange", NULL);
-    TRACE_PRINTF(" instance=%p", instance);
+    TRACE_PRINTF(": instance=%p", instance);
     trace_line_end(&line);
     return instance;
 }
