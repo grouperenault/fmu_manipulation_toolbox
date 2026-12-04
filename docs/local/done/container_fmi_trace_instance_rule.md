@@ -26,3 +26,7 @@ registry (C).
 2. **Documentation**: the rule and its consequence in the section "FMI call trace" of
    `docs/developer/native-runtime.md`, then move this plan to `docs/local/done/`.
    *Commit*: `docs: rule of the instance given to the embedded FMUs, for the FMI call trace`
+
+## Notes
+
+- Fully implemented on 2026-12-04.

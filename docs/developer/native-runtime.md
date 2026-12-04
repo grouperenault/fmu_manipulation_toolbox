@@ -176,6 +176,10 @@ FMUs then propagates the debug mode when it is enabled, and propagates it then u
 that the propagation is traced; both functions do nothing when the FMU is already (un)hooked. `trace_hook()` replaces
 the FMI functions of the FMU (`fmu->fmi_functions`) with the wrappers of `trace.c`, and `trace_unhook()` restores
 them. A wrapper finds its FMU from the instance it receives (or from the environment given to `fmi*Instantiate`),
+compared with `fmu->component`; hence the rule: `fmu.c` calls the FMI functions of an embedded FMU (other than
+`fmi*Instantiate`, which sets `fmu->component`) with `fmu->component` only. A wrapper given another instance cannot
+call the function of the FMU: it returns `fmi*Fatal` (`NULL` for `fmi*Instantiate`) and reports the instance on
+`stderr`, so the simulation would fail in the debug mode only. Otherwise the wrapper
 builds the `>` line in a local buffer, sends it by `logger_trace()`, calls the function of the FMU, then sends the
 `<` line. Only the functions called by the container are wrapped; the optional ones that an FMU does not export stay
 `NULL`. A lock protects the registry of the hooked FMUs; each line is sent by one call of the logger, and the
