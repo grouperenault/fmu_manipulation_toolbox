@@ -79,6 +79,11 @@ be written through the logger of the importer.
    *Commit*: `builder: declare the log category logFmiCalls of the containers`
 4. **Tests**: native test in `container_tests` and `logFmiCalls` category in the tests of `builder.py` (P4).
    *Commit*: `tests: FMI call trace and its toggle by the debug mode`
+4b. **LS-BUS references** (added at the user's request, after step 4): the 4 tests of `tests/integration/test_lsbus.py`
+   failed before this plan. Cause: `REF-log-bus+nodes.txt` and `REF-log-nodes-only.txt` hold the line
+   `Solver configuration.`, the stray `LOGGER_ERROR` removed from `solver.c` by `fe1e588a`; the line is removed
+   from both references.
+   *Commit*: `tests: LS-BUS reference logs without the stray "Solver configuration." line`
 5. **Manual validation**: FMPy simulation of an FMI-2 and an FMI-3 container (CS, ME, multi-thread, nested) with
    and without `debug_logging`, toggle by `SetDebugLogging`; check the balanced `>`/`<` lines, the truncation and
    the absence of trace without debug. No commit unless fixes are needed.
