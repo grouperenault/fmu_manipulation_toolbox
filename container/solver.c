@@ -32,7 +32,6 @@ static fmu_status_t solver_integrate_rk4(solver_t *solver, double t, double h);
 
 solver_t *solver_new(container_t *container) {
     const logger_t *logger = &container->logger;
-    LOGGER_ERROR("Solver configuration.");
     solver_t *solver = calloc(1, sizeof(*solver));
     if (!solver) {
         LOGGER_ERROR("Solver: allocation failed.");

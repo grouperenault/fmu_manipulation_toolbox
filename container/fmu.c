@@ -9,6 +9,7 @@
 #include "logger.h"
 #include "path.h"
 #include "profile.h"
+#include "trace.h"
 
 //#define DEBUG
 
@@ -641,6 +642,9 @@ static int fmu_map_functions(fmu_t *fmu, fmu_version_t fmi_version, fmu_kind_t k
 #undef ME_MAP
     }
 
+    if (status == 0)
+        TRACE_HOOK(fmu);
+
     return status;
 }
 
@@ -739,6 +743,7 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
 void fmu_unload(fmu_t *fmu) {
     const logger_t *logger = &fmu->container->logger;
     LOGGER_DEBUG("Unloading FMU '%s'.", fmu->name);
+    TRACE_UNHOOK(fmu);
     /* and finally unload the library */
     if (library_unload(fmu->library)) {
         LOGGER_ERROR("Cannot unload the library of FMU '%s'.", fmu->name);

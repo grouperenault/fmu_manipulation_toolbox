@@ -34,7 +34,8 @@ Sequence](dostep-fmi-sequence.md#values-set-by-the-importer)), `config_` (`confi
 one `config_read_*()` per section, and `config_container()`, the configuration of the container at its
 instantiation), `datalog_`, `file_` (`file.c`: the reading of a text file, line by line without the comments, shared
 by `container.txt` and `datalog.txt`), `fmu_`/`fmu` (embedded FMUs), `logger_`, `path_` (`path.c`: the paths of the
-file system and the `file` URIs of RFC 3986), `solver_`, `thread_`... `container_` is the container itself
+file system and the `file` URIs of RFC 3986), `solver_`, `thread_`, `trace_` (`trace.c`: the [FMI call
+trace](#fmi-call-trace))... `container_` is the container itself
 (`container.c`: its execution), whose FMI APIs are in `fmi2.c` and `fmi3.c`.
 
 The resource locations follow the FMI version of each embedded FMU: a `file` URI for FMI-2
@@ -130,3 +131,43 @@ ThreadSanitizer has no preset: on Linux or macOS (Clang), configure a build fold
 `-DCMAKE_C_FLAGS=-fsanitize=thread` and the same flag for the linker (`CMAKE_EXE_LINKER_FLAGS`,
 `CMAKE_SHARED_LINKER_FLAGS`, `CMAKE_MODULE_LINKER_FLAGS`), then build and run `container_tests` only (the target
 `container` would replace the runtime of the package).
+
+## FMI call trace
+
+An instrumented build of the runtime writes every FMI call made to the embedded FMUs in a journal, to debug the
+dialog between the container and its FMUs. It is enabled by one line of `container/trace.h`:
+
+```c
+#define FMI_TRACE
+```
+
+(commented out by default), then a rebuild of the target `container`. The build writes the runtime of the package
+(`fmu_manipulation_toolbox/resources/<platform>`): the containers built afterwards embed the instrumented runtime.
+Comment the line out and rebuild before releasing, since the trace slows down the simulation.
+
+The journal, `container_trace.log`, is written in the working directory of the process. It is truncated when a
+first container opens it, then shared by the following containers of the process in the same directory, including
+the nested containers (other copies of the runtime, which append their lines); the environment variable
+`FMU_CONTAINER_TRACE_STARTED` of the process keeps its absolute path. Each call gives two lines, flushed at once: `>`
+before the call with its inputs, `<` after the call with its status and its outputs (the values of a getter, the
+flags of `DoStep`, the event information...). Each line holds the time of the container (`container->time`), its
+instance name and the name of the embedded FMU (a nested container has its own time):
+
+```
+t=0.10000000000000001 [hierarchical.level1.fmu] 'sine.fmu' > fmi2DoStep(currentCommunicationPoint=0.10000000000000001, communicationStepSize=0.01, noSetFMUStatePriorToCurrentPoint=1)
+t=0.10000000000000001 [hierarchical.level1.fmu] 'sine.fmu' < fmi2DoStep: status=fmi2OK
+t=0 [strings] 'stub.fmu' > fmi2SetReal(nvr=1, vr=[2], value=[2.5])
+t=0 [strings] 'stub.fmu' < fmi2SetReal: status=fmi2OK
+t=0.20000000000000001 [strings] 'stub.fmu' > fmi2GetString(nvr=1, vr=[0])
+t=0.20000000000000001 [strings] 'stub.fmu' < fmi2GetString: status=fmi2OK, value=["short"]
+```
+
+All the values are written: reals with 17 significant digits, strings between quotes, binaries as `<size>:<hex>`.
+The outputs are written only when the status is `OK` or `Warning`.
+
+`fmu_map_functions()` calls `TRACE_HOOK(fmu)`, which replaces the FMI functions of the FMU (`fmu->fmi_functions`)
+with the wrappers of `trace.c`, and `fmu_unload()` calls `TRACE_UNHOOK(fmu)`, which restores them. Both macros are
+empty without `FMI_TRACE`. A wrapper finds its FMU from the instance it receives (or from the environment given to
+`fmi*Instantiate`), writes the `>` line, calls the function of the FMU, then writes the `<` line. Only the functions
+called by the container are wrapped; the optional ones that an FMU does not export stay `NULL`. A lock keeps the
+lines whole in the multi-thread mode.

@@ -36,6 +36,7 @@ set(CONTAINER_SOURCES
     profile.c   profile.h
     solver.c    solver.h
     thread.c    thread.h
+    trace.c     trace.h     # FMI call trace, enabled by FMI_TRACE in trace.h
 )
 
 # container_link_platform(<target>): system libraries of the runtime.
