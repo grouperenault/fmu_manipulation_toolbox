@@ -58,6 +58,11 @@ static const struct {
     { "cache_refused_value",            test_cache_refused_value },
     { "cache_order_of_the_calls",       test_cache_order_of_the_calls },
     { "cache_structural_warning",       test_cache_structural_warning },
+    { "trace_off",                      test_trace_off },
+    { "trace_debug_mode",               test_trace_debug_mode },
+    { "trace_set_debug_logging",        test_trace_set_debug_logging },
+    { "trace_truncated_line",           test_trace_truncated_line },
+    { "trace_relayed_category",         test_trace_relayed_category },
 };
 
 
