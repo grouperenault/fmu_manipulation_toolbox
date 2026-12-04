@@ -59,6 +59,8 @@ static size_t trace_index(const fmu_t *fmu) {
 }
 
 
+/* The FMU whose instance is fmu->component: fmu.c calls the FMI functions of an embedded FMU with it only (rule of
+   fmu_t.fmi_functions). Another instance cannot reach the function of its FMU. */
 static trace_entry_t *trace_find(const void *instance) {
     trace_entry_t *entry = NULL;
 
@@ -163,8 +165,9 @@ static void trace_return(trace_line_t *line, const trace_entry_t *entry, const c
 }
 
 
-/* Call with an instance which is not registered: should not happen (the wrappers are removed by trace_unhook). There
-   is no container, so no logger, to report it. */
+/* Call with an instance which is not registered: should not happen (the wrappers are removed by trace_unhook, and
+   fmu.c follows the rule of fmu_t.fmi_functions). The wrapper cannot call the function of the FMU and returns a
+   failure. There is no container, so no logger, to report it. */
 static void trace_unknown(const char *function, const void *instance) {
     fprintf(stderr, "FMI trace: %s called with an unknown instance %p.\n", function, instance);
 }

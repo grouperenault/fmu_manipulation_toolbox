@@ -413,6 +413,8 @@ typedef struct {
     fmu_version_t               fmi_version;
     void                        *component; /* fmi2Component or fmi3Instance */
 
+	/* Called with fmu->component only (except fmi*Instantiate, which sets it): in the debug mode, the wrappers of the
+	   FMI call trace find the FMU from this instance (trace.c), and fail on any other one. */
 	fmu_interface_t				fmi_functions;
 
 	fmu_io_t					fmu_io;
