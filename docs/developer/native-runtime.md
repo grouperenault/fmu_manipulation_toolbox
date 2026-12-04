@@ -49,7 +49,8 @@ importer, is decoded by `path_from_uri()`.
 
 Each instance of the container has its own logger, `container_t.logger` (`logger_t`: FMI version, callback and
 environment given by the importer, instance name, debug flag). Several instances in one process do not share
-anything, and `fmi2SetDebugLogging` / `fmi3SetDebugLogging` only change their own instance.
+anything, and `fmi2SetDebugLogging` / `fmi3SetDebugLogging` only change their own instance, and its embedded FMUs
+(`container_set_debug_logging()`: see [FMI call trace](#fmi-call-trace)).
 
 The messages are written with the macros `LOGGER_DEBUG(...)`, `LOGGER_WARNING(...)` and `LOGGER_ERROR(...)` of
 `logger.h`. They log through the variable `logger` (`const logger_t *`) of the calling scope:
@@ -112,7 +113,9 @@ sources of the runtime are compiled again with the tests, so that the internal f
 The multi-thread mode (see [DoStep FMI Sequence](dostep-fmi-sequence.md#notes)) starts its worker threads at the end
 of its warm-up (`container_dispatch()`), one per worker of the pool, and stops them in `container_free()`; a reset of
 the container (`container_reset()`) keeps them, with the dispatch of the FMUs. A worker logs nothing: the main thread
-logs the failed steps, so that the logger of the importer is only called from the thread of its calls.
+logs the failed steps, so that the logger of the importer is only called from the thread of its calls. Two
+exceptions: the messages of the embedded FMUs, relayed as they come, and the [FMI call trace](#fmi-call-trace) of the
+debug mode, sent by the wrappers of the FMUs stepped by the workers.
 `thread.c` gives the portable primitives: the threads, `thread_nb_cores()`, the barriers (`SYNCHRONIZATION_BARRIER`
 on Windows, `pthread_barrier_t` on Linux, a barrier on `dispatch_semaphore` on macOS, which has none) and a gate that
 holds the workers until they are all launched. During the warm-up, the steps of each FMU are timed by its
@@ -134,40 +137,47 @@ ThreadSanitizer has no preset: on Linux or macOS (Clang), configure a build fold
 
 ## FMI call trace
 
-An instrumented build of the runtime writes every FMI call made to the embedded FMUs in a journal, to debug the
-dialog between the container and its FMUs. It is enabled by one line of `container/trace.h`:
+In the debug mode, the container traces every FMI call made to the embedded FMUs, to debug the dialog between the
+container and its FMUs. The trace is part of the runtime: nothing to rebuild.
 
-```c
-#define FMI_TRACE
+- **Activation**: the debug mode of the container, `loggingOn` of `fmi2Instantiate` / `fmi3Instantiate*` (e.g.
+  `debug_logging=True` of FMPy), or later `fmi2SetDebugLogging` / `fmi3SetDebugLogging`. Without it, no wrapper is
+  installed: the trace costs nothing.
+- **Output**: the logger of the importer, with the status OK and the category `logFmiCalls`, declared in the
+  `LogCategories` of the containers. The name avoids `Trace`, which third-party FMUs already declare and use (e.g.
+  the demo FMUs of LS-BUS).
+- **Propagation**: `fmi*SetDebugLogging` of the container is propagated to each embedded FMU, with all the
+  categories (`nCategories = 0`); the categories given to the container are ignored (trace on ⇔ debug mode on). An
+  FMU that does not return OK is reported by a warning, the propagation goes on, and the container returns
+  `fmi*Warning`. A nested container is instantiated with the debug mode of its parent and follows its toggles; its
+  parent relays its trace with the category `logFmiCalls`, prefixed with its FMU name (any other category of an
+  embedded FMU is relayed as `Info` or `Error`).
+
+Each call gives two messages: `>` before the call with its inputs, `<` after the call with its status and its outputs
+(the values of a getter, the flags of `DoStep`, the event information...). Each message holds the time of the
+container (`container->time`) and the name of the embedded FMU (a nested container has its own time):
+
+```
+t=0.10000000000000001 'sine.fmu' > fmi2DoStep(currentCommunicationPoint=0.10000000000000001, communicationStepSize=0.01, noSetFMUStatePriorToCurrentPoint=1)
+t=0.10000000000000001 'sine.fmu' < fmi2DoStep: status=fmi2OK
+t=0 'stub.fmu' > fmi2SetReal(nvr=1, vr=[2], value=[2.5])
+t=0 'stub.fmu' < fmi2SetReal: status=fmi2OK
+level1.fmu: t=0.20000000000000001 'stub.fmu' > fmi2GetString(nvr=1, vr=[0])
+level1.fmu: t=0.20000000000000001 'stub.fmu' < fmi2GetString: status=fmi2OK, value=["short"]
 ```
 
-(commented out by default), then a rebuild of the target `container`. The build writes the runtime of the package
-(`fmu_manipulation_toolbox/resources/<platform>`): the containers built afterwards embed the instrumented runtime.
-Comment the line out and rebuild before releasing, since the trace slows down the simulation.
+All the values are written: reals with 17 significant digits, strings between quotes (not escaped), binaries as
+`<size>:<hex>`. The outputs are written only when the status is `OK` or `Warning`. A message is limited to
+`TRACE_LINE_MAX_LEN` (4096 bytes, `'\0'` included): a longer line is cut and ends with `...`.
 
-The journal, `container_trace.log`, is written in the working directory of the process. It is truncated when a
-first container opens it, then shared by the following containers of the process in the same directory, including
-the nested containers (other copies of the runtime, which append their lines); the environment variable
-`FMU_CONTAINER_TRACE_STARTED` of the process keeps its absolute path. Each call gives two lines, flushed at once: `>`
-before the call with its inputs, `<` after the call with its status and its outputs (the values of a getter, the
-flags of `DoStep`, the event information...). Each line holds the time of the container (`container->time`), its
-instance name and the name of the embedded FMU (a nested container has its own time):
-
-```
-t=0.10000000000000001 [hierarchical.level1.fmu] 'sine.fmu' > fmi2DoStep(currentCommunicationPoint=0.10000000000000001, communicationStepSize=0.01, noSetFMUStatePriorToCurrentPoint=1)
-t=0.10000000000000001 [hierarchical.level1.fmu] 'sine.fmu' < fmi2DoStep: status=fmi2OK
-t=0 [strings] 'stub.fmu' > fmi2SetReal(nvr=1, vr=[2], value=[2.5])
-t=0 [strings] 'stub.fmu' < fmi2SetReal: status=fmi2OK
-t=0.20000000000000001 [strings] 'stub.fmu' > fmi2GetString(nvr=1, vr=[0])
-t=0.20000000000000001 [strings] 'stub.fmu' < fmi2GetString: status=fmi2OK, value=["short"]
-```
-
-All the values are written: reals with 17 significant digits, strings between quotes, binaries as `<size>:<hex>`.
-The outputs are written only when the status is `OK` or `Warning`.
-
-`fmu_map_functions()` calls `TRACE_HOOK(fmu)`, which replaces the FMI functions of the FMU (`fmu->fmi_functions`)
-with the wrappers of `trace.c`, and `fmu_unload()` calls `TRACE_UNHOOK(fmu)`, which restores them. Both macros are
-empty without `FMI_TRACE`. A wrapper finds its FMU from the instance it receives (or from the environment given to
-`fmi*Instantiate`), writes the `>` line, calls the function of the FMU, then writes the `<` line. Only the functions
-called by the container are wrapped; the optional ones that an FMU does not export stay `NULL`. A lock keeps the
-lines whole in the multi-thread mode.
+`fmu_map_functions()` calls `trace_hook(fmu)` when the container is in the debug mode (its logger is initialized
+before the FMUs are loaded), and `fmu_unload()` calls `trace_unhook(fmu)`. `container_set_debug_logging()` hooks the
+FMUs then propagates the debug mode when it is enabled, and propagates it then unhooks them when it is disabled, so
+that the propagation is traced; both functions do nothing when the FMU is already (un)hooked. `trace_hook()` replaces
+the FMI functions of the FMU (`fmu->fmi_functions`) with the wrappers of `trace.c`, and `trace_unhook()` restores
+them. A wrapper finds its FMU from the instance it receives (or from the environment given to `fmi*Instantiate`),
+builds the `>` line in a local buffer, sends it by `logger_trace()`, calls the function of the FMU, then sends the
+`<` line. Only the functions called by the container are wrapped; the optional ones that an FMU does not export stay
+`NULL`. A lock protects the registry of the hooked FMUs; each line is sent by one call of the logger, and the
+concurrent calls from the worker threads are left to the importer, as for the messages of the embedded FMUs. A
+failed hook (allocation) is reported by a warning.

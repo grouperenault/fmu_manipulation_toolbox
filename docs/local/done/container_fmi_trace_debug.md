@@ -1,6 +1,7 @@
 # FMI call trace enabled by the debug mode of the container
 
 > Follow-up of `docs/local/done/container_fmi_trace.md` (commit `fe1e588a`, branch `feature/trace-fmi`).
+> Fully implemented on 2026-12-04.
 
 ## Problem
 
@@ -92,3 +93,17 @@ be written through the logger of the importer.
    container where the debug mode is described, update the entry of `CHANGELOG.md`, update the obsolete parts of
    `docs/local/done/container_fmi_trace.md`, then move this plan to `docs/local/done/`.
    *Commit*: `docs: FMI call trace enabled by the debug mode`
+
+## Notes
+
+- **Validation (step 5)**, darwin64 (arm64), FMPy 0.3.32, containers built from the Reference FMUs (the FMI-2 ones
+  compiled from their sources, the x86_64 binaries of the test data do not load on arm64): FMI-2 CS, FMI-3 CS, FMI-2
+  ME (an ME-only copy of `BouncingBall`), FMI-3 multi-thread (with and without worker threads, `mt_threshold` 0),
+  FMI-3 container embedding an FMI-2 container. Without the debug mode: no `logFmiCalls` message. With it: as many
+  `>` as `<` lines, no malformed line, no cut line (longest 368 bytes; the cut is covered by the native tests), the
+  nested trace relayed with its FMU name. Toggle by `setDebugLogging` during the simulation: no trace before, the
+  trace from the toggle on (first line: the traced propagation), only the traced propagation after the toggle off,
+  and the nested container follows. No fix needed.
+- `mkdocs` is not installed in the virtual environment: the documentation build was not checked.
+- Points of the review of `fe1e588a` not handled here: the failure of an unknown instance (`fmi*Fatal` / `NULL`,
+  reported on `stderr` since there is no logger), the escaping of the strings, the cosmetics of the lines.

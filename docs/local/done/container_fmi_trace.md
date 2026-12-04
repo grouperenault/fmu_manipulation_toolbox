@@ -2,6 +2,11 @@
 
 > Repository copy of this plan: `docs/local/container_fmi_trace.md` (created at step 0, moved to
 > `docs/local/done/` once fully implemented).
+>
+> **Superseded** by `docs/local/done/container_fmi_trace_debug.md`: the compilation switch `FMI_TRACE` and the file
+> `container_trace.log` are gone; the trace follows the debug mode of the container and is sent to the logger of the
+> importer (category `logFmiCalls`). Note that the commit `fe1e588a` left `#define FMI_TRACE` uncommented in
+> `trace.h`, contrary to what this plan and its documentation said.
 
 ## Problem
 
@@ -35,7 +40,7 @@ and all of them are in `container/fmu.c`. The pointers are filled by `fmu_map_fu
 
 ### `container/trace.c` (whole content under `#ifdef FMI_TRACE`)
 - **Registry**: a dynamic array of `{ fmu_t *fmu; fmu_interface_t real; }`, protected by a mutex
-  (Win32 `CRITICAL_SECTION` / `pthread_mutex_t`, which also serializes the writes in multi-thread mode).
+  (Win32 `SRWLOCK` / `pthread_mutex_t`, which also serializes the writes in multi-thread mode).
   - `trace_hook(fmu)`: opens the file on the first call (`"w"`), copies `fmu->fmi_functions` into `real`, then
     replaces each **non-NULL** pointer used by the container with its wrapper. NULL pointers stay NULL, so the
     existing checks such as `!fmi3EnterConfigurationMode` in `config.c` still work.
@@ -43,7 +48,8 @@ and all of them are in `container/fmu.c`. The pointers are filled by `fmu_map_fu
   - Lookup: by `component` (`entry->fmu->component == c`), or by `instance_name` for `fmi2Instantiate` and
     `fmi3Instantiate*`, which have no component yet.
 - **Writer**: `trace_begin(fmu, dir, func)` takes the lock and writes
-  `YYYY-MM-DD hh:mm:ss.mmm [<container instance>] '<fmu name>' > fmi2DoStep(`. Small helpers write scalars and arrays
+  `t=<container time> [<container instance>] '<fmu name>' > fmi2DoStep(` (first a wall-clock timestamp, see the
+  notes). Small helpers write scalars and arrays
   (`vr=[..]`, `value=[..]` with `%.17g` for floats, quoted strings, hex for binaries), and `trace_end()` writes the
   newline, calls `fflush`, and releases the lock.
 - **Wrappers**: one per FMI function called by `fmu.c`, generated with macros for the Get/Set families. Each wrapper:

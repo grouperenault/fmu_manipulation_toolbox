@@ -117,6 +117,25 @@ that asked to terminate did not complete this step (FMI-2 `fmi2Discard`): it is 
 FMUs and of the outputs read by the importer. The rest of the communication step is not done, and a further step is
 refused: the importer ends the simulation.
 
+## Debug logging
+
+In the debug mode (`loggingOn` of `fmi2Instantiate` / `fmi3Instantiate*`, `debug_logging=True` of FMPy, or
+`fmi2SetDebugLogging` / `fmi3SetDebugLogging`), the container logs the details of its configuration and of its
+execution, and passes the debug mode on to its embedded FMUs, including the nested containers.
+
+It also traces every FMI call it makes to the embedded FMUs, with the log category `logFmiCalls`: one message
+before the call, with its inputs, and one after it, with its status and its outputs:
+
+```
+t=0.10000000000000001 'sine.fmu' > fmi2DoStep(currentCommunicationPoint=0.10000000000000001, communicationStepSize=0.01, noSetFMUStatePriorToCurrentPoint=1)
+t=0.10000000000000001 'sine.fmu' < fmi2DoStep: status=fmi2OK
+```
+
+`t=` is the time of the container, and the trace of a nested container is prefixed with its FMU name. A message is
+limited to 4096 characters: a longer one is cut and ends with `...`. The trace is verbose (two messages per call):
+filter the category `logFmiCalls` in the logger of the importer to keep only the other messages. See
+[FMI call trace](../../developer/native-runtime.md#fmi-call-trace) for the details.
+
 ## Sequential mode
 
 With the `sequential` option (`-sequential` on the command line), the Co-Simulation FMU's step one after the
