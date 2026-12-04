@@ -37,3 +37,9 @@ The review also pointed at `< fmi2Instantiate: instance=0x…` (no comma): it ha
 2. **Documentation**: check the examples of `docs/developer/native-runtime.md` and of the user guide (no example of
    these lines today: nothing to change unless one is added), then move this plan to `docs/local/done/`.
    *Commit*: `docs: plan of the cosmetics of the FMI call trace done`
+
+## Notes
+
+- Fully implemented on 2026-12-04. Step 2: neither `docs/developer/native-runtime.md` nor the user guide shows the
+  lines of `FreeInstance`, `Instantiate` or `Get*Status`, and the entry of `CHANGELOG.md` (unreleased feature) does
+  not describe the format: no documentation change.
