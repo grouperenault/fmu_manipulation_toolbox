@@ -381,6 +381,24 @@ def test_native_lin(area_dir):
     assert packets[8:] == [(212, _lin(0x4C, 0, 0, b"\xB0\xB0\x00\x04"), None)] * 2
 
 
+def test_native_flexray(area_dir):
+    def transmit(cycle_id, slot_id, channel, startup, sync, null, preamble, data):
+        return struct.pack("<IIBHBBBBBB", 0x10, 17 + len(data), cycle_id, slot_id, channel, startup, sync, null,
+                           preamble, len(data)) + data
+
+    capture = _native("flexray", transmit(63, 0x7FF, 0x02, 1, 1, 0, 1, b"\x01\x02\x03\x04") +
+                      transmit(3, 5, 0x03, 0, 0, 1, 0, b"\x01") + transmit(3, 5, 0x00, 0, 0, 0, 0, b"") +
+                      struct.pack("<IIBBBH", 0x50, 13, 7, 0x01, 0x03, 12))
+    packets = _native_packets(capture)
+    assert packets[:3] == [
+        (210, bytes([0x81, 0, 0x7F, 0xFF, 0x04, 0, 63, 1, 2, 3, 4]), None),
+        (210, bytes([0x01, 0, 0x00, 0x05, 0x02, 0, 3, 1, 0]), None),         # null frame, payload padded
+        (210, bytes([0x81, 0, 0x00, 0x05, 0x02, 0, 3, 1, 0]), None)]
+    assert packets[3][0] == 252 and _info(packets[3][1]) == "FlexRay Transmit (0x0010)"   # no channel
+    assert packets[4:] == [(210, bytes([0x02, 0]), "FlexRay Symbol (0x0050): Cycle ID: 7, "
+                                                   "Type: Wakeup symbol (0x03), Slot ID: 12")]
+
+
 def test_can_option_is_removed(area_dir):
     sys.argv = ["datalog2pcap", "-can", "datalog.csv"]
     with pytest.raises(SystemExit):

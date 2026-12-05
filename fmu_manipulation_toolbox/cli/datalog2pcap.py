@@ -450,6 +450,13 @@ class NativeEncoder:
     #: Error flag of the LIN link type for each LS-BUS error code of LIN.
     LIN_ERRORS = {0x02: 0x08, 0x03: 0x04, 0x04: 0x01, 0x08: 0x02}
 
+    LINKTYPE_FLEXRAY = 210
+    FLEXRAY_FRAME = 0x01
+    FLEXRAY_SYMBOL = 0x02
+    FLEXRAY_CHANNEL_B = 0x80
+    #: Measurement header of each LS-BUS channel: channels A and B give a packet each.
+    FLEXRAY_CHANNELS = {0x01: (0,), 0x02: (FLEXRAY_CHANNEL_B,), 0x03: (0, FLEXRAY_CHANNEL_B)}
+
     def __init__(self, writer: PcapngWriter):
         self.writer = writer
         self.interfaces: dict[tuple[str, int], int] = {}
@@ -603,6 +610,32 @@ class NativeEncoder:
 
         if operation.opcode in (0x41, 0x50):
             self.write_lin(operation, self.LIN_EVENT, payload=struct.pack(">I", self.LIN_EVENT_WAKEUP))
+            return True
+        return False
+
+    def encode_flexray(self, operation: Operation) -> bool:
+        data = operation.data
+        if operation.opcode == 0x10 and len(data) >= 17:
+            cycle_id, slot_id, channel, startup, sync, null, preamble = struct.unpack_from("<BHBBBBB", data, 8)
+            payload = self.payload(operation, 16, 1)
+            if payload is None or channel not in self.FLEXRAY_CHANNELS:
+                return False
+            payload += bytes(len(payload) % 2)          # the length of the payload is a number of 2-byte words
+            # Indicators, frame ID, payload length, header CRC (0: not carried by LS-BUS), cycle count. The null frame
+            # indicator of FlexRay is 0 for a null frame.
+            header = struct.pack(">HBBB", ((0x40 if preamble else 0) | (0 if null else 0x20) | (0x10 if sync else 0) |
+                                           (0x08 if startup else 0)) << 8 | (slot_id & 0x7FF),
+                                 (len(payload) // 2) << 1, 0, cycle_id & 0x3F)
+            for measurement in self.FLEXRAY_CHANNELS[channel]:
+                self.write(operation, self.LINKTYPE_FLEXRAY,
+                           bytes([measurement | self.FLEXRAY_FRAME, 0]) + header + payload)
+            return True
+
+        if operation.opcode == 0x50 and len(data) >= 13 and data[9] in self.FLEXRAY_CHANNELS:
+            comment = self.lost_fields(operation, ("Cycle ID", "Type", "Slot ID"))
+            for measurement in self.FLEXRAY_CHANNELS[data[9]]:
+                # Measurement header and symbol length (unknown)
+                self.write(operation, self.LINKTYPE_FLEXRAY, bytes([measurement | self.FLEXRAY_SYMBOL, 0]), comment)
             return True
         return False
 
