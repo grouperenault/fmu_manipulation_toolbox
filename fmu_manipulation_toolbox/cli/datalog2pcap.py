@@ -6,7 +6,7 @@ import struct
 import sys
 import zipfile
 from pathlib import Path
-from typing import IO
+from typing import IO, Iterator, NamedTuple
 
 from ..model_description import ModelDescription, ModelDescriptionError
 from ..version import __version__ as version
@@ -18,31 +18,29 @@ class DatalogError(Exception):
     """The datalog or its container cannot be converted."""
 
 
-class DatalogConverter:
-    """Convert the LS-BUS operations of a container datalog to a PCAPNG file, for the Wireshark plugin of FMI-LS-BUS.
+class Operation(NamedTuple):
+    """One LS-BUS operation of the datalog: a binary may hold several of them."""
+    timestamp: int          # microseconds
+    column: str
+    bus_type: str
+    opcode: int
+    data: bytes             # whole operation, header included
 
-    Each operation is an exported PDU (link type 252): its PROTO_NAME selects the dissector of the plugin. The CSV does
-    not tell the type of bus of its columns: it is read from the MIME type of the variables, in the container.
+
+class DatalogReader:
+    """Read the LS-BUS operations of a container datalog.
+
+    The CSV does not tell the type of bus of its columns: it is read from the MIME type of the variables, in the
+    container.
     """
 
-    LINKTYPE_WIRESHARK_UPPER_PDU = 252
-    EXP_PDU_TAG_END_OF_OPT = 0
-    EXP_PDU_TAG_PROTO_NAME = 12
     OPERATION_HEADER_SIZE = 8
-    #: Dissector of the plugin for each type of bus of the MIME types.
-    PROTOCOLS = {
-        "can": "fmi_ls_bus_can",
-        "lin": "fmi_ls_bus_lin",
-        "flexray": "fmi_ls_bus_flexray",
-        "ethernet": "fmi_ls_bus_eth",
-    }
     MIME_TYPE = re.compile(r"application/org\.fmi-standard\.fmi-ls-bus\.([\w-]+)\b.*", re.IGNORECASE)
 
-    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str):
-        self.csv_filename = Path(csv_filename)
-        self.fmu_filename = Path(fmu_filename)
-        self.pcap_filename = self.csv_filename.with_suffix(".pcapng")
-        self.nb_operations = 0
+    def __init__(self, csv_filename: Path, fmu_filename: Path, supported_bus_types: set[str]):
+        self.csv_filename = csv_filename
+        self.fmu_filename = fmu_filename
+        self.supported_bus_types = supported_bus_types
 
     def read_bus_types(self) -> dict[str, str]:
         """Type of bus of each LS-BUS binary of the container, by name of column of the datalog."""
@@ -63,34 +61,8 @@ class DatalogConverter:
             raise DatalogError(f"Cannot read the container '{self.fmu_filename}': {error}.") from error
         return bus_types
 
-    @staticmethod
-    def write_block(file: IO[bytes], block_type: int, body: bytes):
-        padding = -len(body) % 4
-        total_length = len(body) + padding + 12
-        file.write(struct.pack("<II", block_type, total_length) + body + bytes(padding) +
-                   struct.pack("<I", total_length))
-
-    def open_pcap(self):
-        logger.info(f"Creating the PCAPNG file '{self.pcap_filename}'.")
-        file = open(self.pcap_filename, "wb")
-        # Section Header Block: byte-order magic, version 1.0, section length not specified
-        self.write_block(file, 0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
-        # Interface Description Block: link type, reserved, no snapshot length. The time resolution is the microsecond.
-        self.write_block(file, 1, struct.pack("<HHI", self.LINKTYPE_WIRESHARK_UPPER_PDU, 0, 0))
-        return file
-
-    def open_csv(self):
-        logger.debug(f"Loading '{self.csv_filename}'.")
-        return open(self.csv_filename)
-
-    def exported_pdu_header(self, bus_type: str) -> bytes:
-        protocol = self.PROTOCOLS[bus_type].encode()
-        protocol += bytes(-len(protocol) % 4)
-        return (struct.pack(">HH", self.EXP_PDU_TAG_PROTO_NAME, len(protocol)) + protocol +
-                struct.pack(">HH", self.EXP_PDU_TAG_END_OF_OPT, 0))
-
-    def write_operations(self, data: bytes, bus_type: str, timestamp: int, column: str):
-        """A binary may hold several operations: each of them is one packet."""
+    def split_operations(self, data: bytes, bus_type: str, timestamp: int, column: str) -> Iterator[Operation]:
+        """A binary may hold several operations."""
         offset = 0
         while offset < len(data):
             if len(data) - offset < self.OPERATION_HEADER_SIZE:
@@ -103,24 +75,23 @@ class DatalogConverter:
 
             logger.debug(f"Column '{column}' at {timestamp / 1e6}s: {bus_type} operation 0x{opcode:04X} of length "
                          f"{length}.")
-            packet = self.exported_pdu_header(bus_type) + data[offset:offset + length]
-            self.write_block(self.pcapfile, 6, struct.pack("<IIIII", 0, timestamp >> 32, timestamp & 0xFFFFFFFF,
-                                                           len(packet), len(packet)) + packet)
-            self.nb_operations += 1
+            yield Operation(timestamp, column, bus_type, opcode, data[offset:offset + length])
             offset += length
 
-    def convert(self):
+    def operations(self) -> Iterator[Operation]:
+        """Operations of the active clocks, in the order of the rows, then of the columns."""
         bus_types = self.read_bus_types()
-        with self.open_csv() as self.csvfile, self.open_pcap() as self.pcapfile:
+        logger.debug(f"Loading '{self.csv_filename}'.")
+        with open(self.csv_filename) as csvfile:
             # The datalog follows the locale of the importer: its first column is "time", then comes the separator.
-            delimiter = self.csvfile.readline()[len("time"):][:1] or ","
-            self.csvfile.seek(0)
-            csv_reader = csv.DictReader(self.csvfile, delimiter=delimiter)
+            delimiter = csvfile.readline()[len("time"):][:1] or ","
+            csvfile.seek(0)
+            csv_reader = csv.DictReader(csvfile, delimiter=delimiter)
 
             data_column_names = [name for name in csv_reader.fieldnames if name in bus_types]
             if not data_column_names:
                 raise DatalogError(f"No column of '{self.csv_filename}' is an LS-BUS binary of '{self.fmu_filename}'.")
-            unknown = [bus_types[name] for name in data_column_names if bus_types[name] not in self.PROTOCOLS]
+            unknown = [bus_types[name] for name in data_column_names if bus_types[name] not in self.supported_bus_types]
             if unknown:
                 raise DatalogError(f"Unknown type of bus: {', '.join(sorted(set(unknown)))}.")
 
@@ -145,7 +116,105 @@ class DatalogConverter:
                         except KeyError:
                             clock = True
                         if clock:
-                            self.write_operations(bytes.fromhex(hex_data), bus_types[names], timestamp, names)
+                            yield from self.split_operations(bytes.fromhex(hex_data), bus_types[names], timestamp,
+                                                             names)
+
+
+class PcapngWriter:
+    """Minimal PCAPNG writer: one section, interfaces with a resolution of one microsecond, Enhanced Packet Blocks."""
+
+    OPT_END_OF_OPT = 0
+    OPT_COMMENT = 1
+    IF_NAME = 2
+
+    def __init__(self, file: IO[bytes]):
+        self.file = file
+        self.nb_interfaces = 0
+        # Section Header Block: byte-order magic, version 1.0, section length not specified
+        self.write_block(0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
+
+    def write_block(self, block_type: int, body: bytes):
+        padding = -len(body) % 4
+        total_length = len(body) + padding + 12
+        self.file.write(struct.pack("<II", block_type, total_length) + body + bytes(padding) +
+                        struct.pack("<I", total_length))
+
+    @classmethod
+    def options(cls, options: list[tuple[int, bytes]]) -> bytes:
+        if not options:
+            return b""
+        body = b"".join(struct.pack("<HH", code, len(value)) + value + bytes(-len(value) % 4)
+                        for code, value in options)
+        return body + struct.pack("<HH", cls.OPT_END_OF_OPT, 0)
+
+    def add_interface(self, link_type: int, name: str | None = None) -> int:
+        """Interface Description Block: link type, reserved, no snapshot length, and the name if any. The time
+        resolution is the microsecond (default)."""
+        options = [(self.IF_NAME, name.encode("utf-8"))] if name else []
+        self.write_block(1, struct.pack("<HHI", link_type, 0, 0) + self.options(options))
+        self.nb_interfaces += 1
+        return self.nb_interfaces - 1
+
+    def write_packet(self, interface: int, timestamp: int, packet: bytes, comment: str | None = None):
+        """Enhanced Packet Block, with a comment if any."""
+        options = [(self.OPT_COMMENT, comment.encode("utf-8"))] if comment else []
+        self.write_block(6, struct.pack("<IIIII", interface, timestamp >> 32, timestamp & 0xFFFFFFFF,
+                                        len(packet), len(packet)) + packet + bytes(-len(packet) % 4) +
+                         self.options(options))
+
+
+class LsBusEncoder:
+    """Each operation is an exported PDU (link type 252) on a single interface: its PROTO_NAME selects the dissector of
+    the Wireshark plugin of FMI-LS-BUS."""
+
+    LINKTYPE_WIRESHARK_UPPER_PDU = 252
+    EXP_PDU_TAG_END_OF_OPT = 0
+    EXP_PDU_TAG_PROTO_NAME = 12
+    #: Dissector of the plugin for each type of bus of the MIME types.
+    PROTOCOLS = {
+        "can": "fmi_ls_bus_can",
+        "lin": "fmi_ls_bus_lin",
+        "flexray": "fmi_ls_bus_flexray",
+        "ethernet": "fmi_ls_bus_eth",
+    }
+
+    def __init__(self, writer: PcapngWriter):
+        self.writer = writer
+        self.interface = writer.add_interface(self.LINKTYPE_WIRESHARK_UPPER_PDU)
+
+    @classmethod
+    def exported_pdu_header(cls, bus_type: str) -> bytes:
+        protocol = cls.PROTOCOLS[bus_type].encode()
+        protocol += bytes(-len(protocol) % 4)
+        return (struct.pack(">HH", cls.EXP_PDU_TAG_PROTO_NAME, len(protocol)) + protocol +
+                struct.pack(">HH", cls.EXP_PDU_TAG_END_OF_OPT, 0))
+
+    def encode(self, operation: Operation):
+        self.writer.write_packet(self.interface, operation.timestamp,
+                                 self.exported_pdu_header(operation.bus_type) + operation.data)
+
+    def finish(self):
+        """Nothing is pending at the end of the datalog."""
+
+
+class DatalogConverter:
+    """Convert the LS-BUS operations of a container datalog to a PCAPNG file."""
+
+    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str):
+        self.csv_filename = Path(csv_filename)
+        self.fmu_filename = Path(fmu_filename)
+        self.pcap_filename = self.csv_filename.with_suffix(".pcapng")
+        self.nb_operations = 0
+
+    def convert(self):
+        reader = DatalogReader(self.csv_filename, self.fmu_filename, set(LsBusEncoder.PROTOCOLS))
+        logger.info(f"Creating the PCAPNG file '{self.pcap_filename}'.")
+        with open(self.pcap_filename, "wb") as file:
+            encoder = LsBusEncoder(PcapngWriter(file))
+            for operation in reader.operations():
+                encoder.encode(operation)
+                self.nb_operations += 1
+            encoder.finish()
 
         logger.info(f"{self.nb_operations} operation(s) written to '{self.pcap_filename}'.")
 
