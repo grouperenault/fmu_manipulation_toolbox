@@ -130,8 +130,15 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
 - 🔴 **BREAKING** the datalog follows the locale of the simulation tool: with a decimal comma, the columns are separated by a
   semicolon. A locale whose decimal point has several bytes (`fa_IR.UTF-8`) is refused by the container.
 - 🔴 **BREAKING** a nested terminal is designated by its full path in a link (`Seg1.P1`): its bare name is refused.
-- 🔴 **BREAKING** `datalog2pcap datalog.csv -fmu container.fmu` writes PCAPNG for CAN, LIN, FlexRay and Ethernet, for the
-  Wireshark plugin of FMI-LS-BUS. The option `-can` and the PCAP output are removed.
+- 🔴 **BREAKING** `datalog2pcap datalog.csv -fmu container.fmu` writes PCAPNG for CAN, LIN, FlexRay and Ethernet, with
+  native packets that Wireshark reads without plugin (SocketCAN, LIN, FlexRay, Ethernet), one interface per column of
+  the datalog. The operations without native equivalent are shown as the Wireshark plugin of FMI-LS-BUS shows them,
+  as text; the fields that a native packet cannot carry are in its comment. `-lsbus` writes exported PDUs for the
+  plugin. The option `-can` and the PCAP output are removed. See [datalog2pcap](docs/user-guide/fmutool/cli-usage.md#datalog2pcap-convert-datalog-to-pcapng).
+- 🟢 **ADDED** `datalog2pcap`: option `-output`; it is no longer experimental.
+- 🔵 **CHANGED** `datalog2pcap` exits with the codes of `fmutool`, `fmucontainer` and `fmusplit` (3: input unreadable,
+  4: invalid input, 6: output cannot be written), without a traceback: a cell of the datalog that is not valid stops
+  the conversion with its line and column, and no partial PCAPNG file is left behind.
 - 🟢 **ADDED** `fmutool -check` applies the rules of FMI-LS-BUS (`OperationLsBusCheck`).
 - 🟠 **FIXED** SSP export of an LS-BUS terminal link: the connections between input clocks were silently lost, and the
   container built from the SSP file had no clock routing. They are written, and the SSP reader accepts them.

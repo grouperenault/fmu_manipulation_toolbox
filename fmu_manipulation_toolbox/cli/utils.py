@@ -7,7 +7,7 @@ from colorama import Fore, Style, init
 
 
 class ExitCode(IntEnum):
-    """Exit status of the command line tools (`fmutool`, `fmucontainer`, `fmusplit`)."""
+    """Exit status of the command line tools (`fmutool`, `fmucontainer`, `fmusplit`, `datalog2pcap`)."""
     SUCCESS = 0
     INTERNAL_ERROR = 1      # unexpected error: Python reports it with a traceback
     USAGE_ERROR = 2         # invalid command line (also used by argparse)

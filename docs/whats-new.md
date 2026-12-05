@@ -38,7 +38,8 @@ declared stable and written as well as read, and AI agents beyond the MCP server
 
 - :material-lan: **FMI-LS-BUS** — a container holds [a whole network](user-guide/fmucontainer/ls-bus.md): CAN, LIN,
   FlexRay and Ethernet, up to FMI-LS-BUS 1.3.0-rc.1, with every time-based clock of FMI 3.0. `datalog2pcap` writes
-  PCAPNG files for the Wireshark plugin of FMI-LS-BUS, and `fmutool -check` applies the rules of the standard.
+  PCAPNG files that Wireshark reads without plugin, or for the Wireshark plugin of FMI-LS-BUS (`-lsbus`), and
+  `fmutool -check` applies the rules of the standard.
 - :material-tune-variant: **FMI-LS-XCP** — the [XCP services of the embedded FMUs are
   forwarded](user-guide/fmucontainer/ls-xcp.md) by the container: manifest and A2L files provided, configuration
   variables exposed. `fmutool -check` validates the manifest, the A2L files and the role variables.
@@ -84,7 +85,7 @@ See the [Installation Guide](installation.md) for the other extras.
     - the datalog follows the locale of the simulation tool (with a decimal comma, a semicolon separates the
       columns);
     - a nested terminal is designated by its full path in a link (`Seg1.P1`);
-    - `datalog2pcap` writes PCAPNG, its option `-can` is removed;
+    - `datalog2pcap` writes PCAPNG with native packets (`-lsbus` for the plugin), its option `-can` is removed;
     - SSP files the container would build wrong are refused; `SSDParser` moved to `fmu_manipulation_toolbox.ssp`;
     - MCP tools and `fmutool-agent`: `save_assembly` replaces `save_as_json`, `add_links` replaces `add_link`,
       `rename_ports` replaces `rename_ports_from_csv`;

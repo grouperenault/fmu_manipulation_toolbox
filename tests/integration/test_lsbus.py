@@ -58,7 +58,7 @@ def test_ls_bus_datalog_with_a_decimal_comma(area_dir, decimal_comma_locale):
     and `datalog2pcap` makes the same capture out of it."""
     from fmpy import simulate_fmu
 
-    reference = Path("REF-nodes-only-datalog.pcapng").read_bytes()
+    reference = Path("REF-nodes-only-datalog-native.pcapng").read_bytes()
     Assembly("nodes-only.json").make_fmu(fmi_version=3, datalog=True)
     simulate_fmu("nodes-only.fmu", step_size=0.1, stop_time=10, relative_tolerance=1e-9, output_interval=0.1,
                  validate=True)

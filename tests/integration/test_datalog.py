@@ -2,7 +2,8 @@
 
 `test_datalog` / `test_datalog3`
 reuse the ``containers/bouncing_ball`` and ``containers/VanDerPol`` data sets;
-`test_datalog_pcap` converts an LS-BUS datalog CSV to a PCAPNG file. Each test runs
+`test_datalog_pcap` / `test_datalog_pcap_native` convert an LS-BUS datalog CSV to a PCAPNG file, for the Wireshark
+plugin or with native packets. Each test runs
 in an isolated copy of its data area (see the ``area_dir`` fixture).
 """
 import sys
@@ -45,6 +46,15 @@ def test_datalog3(area_dir):
 def test_datalog_pcap(area_dir):
     reference = Path("REF-nodes-only-datalog.pcapng").read_bytes()
     Assembly("nodes-only.json").make_fmu(fmi_version=3, datalog=True)
-    sys.argv = ["datalog2pcap", "REF-nodes-only-datalog.csv", "-fmu", "nodes-only.fmu"]
+    sys.argv = ["datalog2pcap", "REF-nodes-only-datalog.csv", "-fmu", "nodes-only.fmu", "-lsbus"]
     datalog2pcap()
     assert Path("REF-nodes-only-datalog.pcapng").read_bytes() == reference
+
+
+@pytest.mark.lsbus
+@pytest.mark.area("ls-bus")
+def test_datalog_pcap_native(area_dir):
+    Assembly("nodes-only.json").make_fmu(fmi_version=3, datalog=True)
+    sys.argv = ["datalog2pcap", "REF-nodes-only-datalog.csv", "-fmu", "nodes-only.fmu", "-output", "native.pcapng"]
+    datalog2pcap()
+    assert Path("native.pcapng").read_bytes() == Path("REF-nodes-only-datalog-native.pcapng").read_bytes()
