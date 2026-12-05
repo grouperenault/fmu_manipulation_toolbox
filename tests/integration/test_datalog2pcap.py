@@ -14,6 +14,7 @@ import pytest
 
 from fmu_manipulation_toolbox.assembly import Assembly
 from fmu_manipulation_toolbox.cli.datalog2pcap import DatalogConverter, DatalogError, datalog2pcap
+from fmu_manipulation_toolbox.cli.utils import ExitCode
 
 pytestmark = [
     pytest.mark.integration,
@@ -114,8 +115,66 @@ def test_csv_without_ls_bus_column_is_refused(area_dir):
 
 
 def test_missing_container_is_refused(area_dir):
-    with pytest.raises(DatalogError, match="Cannot read the container"):
+    with pytest.raises(DatalogError, match="Cannot read the container") as error:
         DatalogConverter(_write_csv(OPERATION_1), "missing.fmu").convert()
+    assert error.value.exit_code == ExitCode.INPUT_UNREADABLE
+
+
+def _exit_code(*args) -> int:
+    sys.argv = ["datalog2pcap", *args]
+    with pytest.raises(SystemExit) as error:
+        datalog2pcap()
+    return error.value.code
+
+
+def test_exit_code_of_a_missing_datalog(area_dir):
+    assert _exit_code("missing.csv", "-fmu", _build_container()) == ExitCode.INPUT_UNREADABLE
+
+
+def test_exit_code_of_a_missing_container(area_dir):
+    assert _exit_code(_write_csv(OPERATION_1), "-fmu", "missing.fmu") == ExitCode.INPUT_UNREADABLE
+
+
+def test_exit_code_of_an_invalid_container(area_dir):
+    Path("invalid.fmu").write_text("not a zip file")
+    assert _exit_code(_write_csv(OPERATION_1), "-fmu", "invalid.fmu") == ExitCode.INVALID_INPUT
+
+
+def test_exit_code_of_a_datalog_without_ls_bus_column(area_dir):
+    fmu = _build_container()
+    Path("other.csv").write_text("time,x\n0,1\n")
+    assert _exit_code("other.csv", "-fmu", fmu) == ExitCode.INVALID_INPUT
+    assert not Path("other.pcapng").exists()
+
+
+def test_exit_code_of_a_datalog_without_time_column(area_dir):
+    fmu = _build_container()
+    Path("datalog.csv").write_text(f"node1.CanChannel.Tx_Data\n{OPERATION_1.hex()}\n")
+    assert _exit_code("datalog.csv", "-fmu", fmu) == ExitCode.INVALID_INPUT
+
+
+@pytest.mark.parametrize("row, column", [(f"3.5,{OPERATION_1.hex()}ZZ,1", "node1.CanChannel.Tx_Data"),
+                                         (f"three,{OPERATION_1.hex()},1", "time")])
+def test_invalid_cell_is_refused_without_partial_capture(area_dir, caplog, row, column):
+    fmu = _build_container()
+    csv = Path(_write_csv(OPERATION_1))
+    csv.write_text(csv.read_text() + row + "\n")
+    assert _exit_code(str(csv), "-fmu", fmu) == ExitCode.INVALID_INPUT
+    assert f"line 4, column '{column}'" in caplog.text
+    assert not Path("datalog.pcapng").exists()
+
+
+def test_exit_code_of_an_unwritable_capture(area_dir):
+    fmu = _build_container()
+    assert _exit_code(_write_csv(OPERATION_1), "-fmu", fmu, "-output", "missing/out.pcapng") == ExitCode.OUTPUT_ERROR
+
+
+def test_output_option(area_dir):
+    fmu = _build_container()
+    sys.argv = ["datalog2pcap", _write_csv(OPERATION_1), "-fmu", fmu, "-output", "capture.pcapng"]
+    datalog2pcap()
+    assert _read_packets("capture.pcapng") == [(1500000, "fmi_ls_bus_can", OPERATION_1)]
+    assert not Path("datalog.pcapng").exists()
 
 
 def test_can_option_is_removed(area_dir):

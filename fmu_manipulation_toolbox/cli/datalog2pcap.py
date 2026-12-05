@@ -10,12 +10,16 @@ from typing import IO, Iterator, NamedTuple
 
 from ..model_description import ModelDescription, ModelDescriptionError
 from ..version import __version__ as version
-from .utils import close_logger, make_wide, setup_logger
+from .utils import ExitCode, close_logger, make_wide, setup_logger
 
 logger = setup_logger()
 
 class DatalogError(Exception):
     """The datalog or its container cannot be converted."""
+
+    def __init__(self, message: str, exit_code: ExitCode = ExitCode.INVALID_INPUT):
+        super().__init__(message)
+        self.exit_code = exit_code
 
 
 class Operation(NamedTuple):
@@ -57,7 +61,10 @@ class DatalogReader:
                         match = self.MIME_TYPE.fullmatch(port.get("mimeType", ""))
                         if match:
                             bus_types[f"{Path(fmu_name).stem.lower()}.{port.get('name')}"] = match.group(1).lower()
-        except (OSError, KeyError, ValueError, IndexError, zipfile.BadZipFile, ModelDescriptionError) as error:
+        except OSError as error:
+            raise DatalogError(f"Cannot read the container '{self.fmu_filename}': {error}.",
+                               ExitCode.INPUT_UNREADABLE) from error
+        except (KeyError, ValueError, IndexError, zipfile.BadZipFile, ModelDescriptionError) as error:
             raise DatalogError(f"Cannot read the container '{self.fmu_filename}': {error}.") from error
         return bus_types
 
@@ -82,42 +89,70 @@ class DatalogReader:
         """Operations of the active clocks, in the order of the rows, then of the columns."""
         bus_types = self.read_bus_types()
         logger.debug(f"Loading '{self.csv_filename}'.")
-        with open(self.csv_filename) as csvfile:
-            # The datalog follows the locale of the importer: its first column is "time", then comes the separator.
-            delimiter = csvfile.readline()[len("time"):][:1] or ","
-            csvfile.seek(0)
-            csv_reader = csv.DictReader(csvfile, delimiter=delimiter)
+        try:
+            csvfile = open(self.csv_filename, newline="")
+        except OSError as error:
+            raise DatalogError(f"Cannot read the datalog '{self.csv_filename}': {error}.",
+                               ExitCode.INPUT_UNREADABLE) from error
+        try:
+            with csvfile:
+                yield from self.read_rows(csvfile, bus_types)
+        except (csv.Error, UnicodeDecodeError) as error:
+            raise DatalogError(f"Cannot read the datalog '{self.csv_filename}': {error}.") from error
+        except OSError as error:
+            raise DatalogError(f"Cannot read the datalog '{self.csv_filename}': {error}.",
+                               ExitCode.INPUT_UNREADABLE) from error
 
-            data_column_names = [name for name in csv_reader.fieldnames if name in bus_types]
-            if not data_column_names:
-                raise DatalogError(f"No column of '{self.csv_filename}' is an LS-BUS binary of '{self.fmu_filename}'.")
-            unknown = [bus_types[name] for name in data_column_names if bus_types[name] not in self.supported_bus_types]
-            if unknown:
-                raise DatalogError(f"Unknown type of bus: {', '.join(sorted(set(unknown)))}.")
+    def read_rows(self, csvfile: IO[str], bus_types: dict[str, str]) -> Iterator[Operation]:
+        # The datalog follows the locale of the importer: its first column is "time", then comes the separator.
+        delimiter = csvfile.readline()[len("time"):][:1] or ","
+        csvfile.seek(0)
+        csv_reader = csv.DictReader(csvfile, delimiter=delimiter)
 
-            clock_column_names = {}
-            for column_name in data_column_names:
-                splitted_name = column_name.split(".")
-                splitted_name[-1] = splitted_name[-1].replace("_Data", "_Clock")
-                clock_column_name = ".".join(splitted_name)
+        if not csv_reader.fieldnames or csv_reader.fieldnames[0] != "time":
+            raise DatalogError(f"The first column of '{self.csv_filename}' is not 'time'.")
+        data_column_names = [name for name in csv_reader.fieldnames if name in bus_types]
+        if not data_column_names:
+            raise DatalogError(f"No column of '{self.csv_filename}' is an LS-BUS binary of '{self.fmu_filename}'.")
+        unknown = [bus_types[name] for name in data_column_names if bus_types[name] not in self.supported_bus_types]
+        if unknown:
+            raise DatalogError(f"Unknown type of bus: {', '.join(sorted(set(unknown)))}.")
 
-                if clock_column_name in csv_reader.fieldnames:
-                    logger.debug(f"Column '{column_name}' is clocked by '{clock_column_name}'.")
-                    clock_column_names[column_name] = clock_column_name
+        clock_column_names = {}
+        for column_name in data_column_names:
+            splitted_name = column_name.split(".")
+            splitted_name[-1] = splitted_name[-1].replace("_Data", "_Clock")
+            clock_column_name = ".".join(splitted_name)
 
-            for row in csv_reader:
+            if clock_column_name in csv_reader.fieldnames:
+                logger.debug(f"Column '{column_name}' is clocked by '{clock_column_name}'.")
+                clock_column_names[column_name] = clock_column_name
+
+        for row in csv_reader:
+            try:
                 timestamp = round(float(row["time"].replace(",", ".")) * 1e6)
+            except (AttributeError, ValueError, OverflowError):
+                raise DatalogError(self.invalid_cell(csv_reader.line_num, "time", row["time"])) from None
+            if timestamp < 0:
+                raise DatalogError(self.invalid_cell(csv_reader.line_num, "time", row["time"]))
 
-                for names in data_column_names:
-                    hex_data = row[names]
-                    if hex_data:
+            for names in data_column_names:
+                hex_data = row[names]
+                if hex_data:
+                    try:
+                        clock = row[clock_column_names[names]] == "1"
+                    except KeyError:
+                        clock = True
+                    if clock:
                         try:
-                            clock = row[clock_column_names[names]] == "1"
-                        except KeyError:
-                            clock = True
-                        if clock:
-                            yield from self.split_operations(bytes.fromhex(hex_data), bus_types[names], timestamp,
-                                                             names)
+                            data = bytes.fromhex(hex_data)
+                        except ValueError:
+                            raise DatalogError(self.invalid_cell(csv_reader.line_num, names, hex_data)) from None
+                        yield from self.split_operations(data, bus_types[names], timestamp, names)
+
+    def invalid_cell(self, line: int, column: str, value: str | None) -> str:
+        shown = value if value is None or len(value) <= 40 else value[:40] + "..."
+        return f"'{self.csv_filename}', line {line}, column '{column}': invalid value '{shown}'."
 
 
 class PcapngWriter:
@@ -200,21 +235,38 @@ class LsBusEncoder:
 class DatalogConverter:
     """Convert the LS-BUS operations of a container datalog to a PCAPNG file."""
 
-    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str):
+    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str, pcap_filename: Path | str | None = None):
         self.csv_filename = Path(csv_filename)
         self.fmu_filename = Path(fmu_filename)
-        self.pcap_filename = self.csv_filename.with_suffix(".pcapng")
+        self.pcap_filename = Path(pcap_filename) if pcap_filename else self.csv_filename.with_suffix(".pcapng")
         self.nb_operations = 0
 
     def convert(self):
+        """Write the PCAPNG file. On error, no partial file is left behind."""
         reader = DatalogReader(self.csv_filename, self.fmu_filename, set(LsBusEncoder.PROTOCOLS))
+        operations = reader.operations()
+        first = next(operations, None)      # the container and the header of the datalog are checked first
         logger.info(f"Creating the PCAPNG file '{self.pcap_filename}'.")
-        with open(self.pcap_filename, "wb") as file:
-            encoder = LsBusEncoder(PcapngWriter(file))
-            for operation in reader.operations():
-                encoder.encode(operation)
-                self.nb_operations += 1
-            encoder.finish()
+        try:
+            file = open(self.pcap_filename, "wb")
+        except OSError as error:
+            raise DatalogError(f"Cannot write '{self.pcap_filename}': {error}.", ExitCode.OUTPUT_ERROR) from error
+        try:
+            with file:
+                encoder = LsBusEncoder(PcapngWriter(file))
+                if first is not None:
+                    encoder.encode(first)
+                    self.nb_operations += 1
+                for operation in operations:
+                    encoder.encode(operation)
+                    self.nb_operations += 1
+                encoder.finish()
+        except OSError as error:
+            self.pcap_filename.unlink(missing_ok=True)
+            raise DatalogError(f"Cannot write '{self.pcap_filename}': {error}.", ExitCode.OUTPUT_ERROR) from error
+        except DatalogError:
+            self.pcap_filename.unlink(missing_ok=True)
+            raise
 
         logger.info(f"{self.nb_operations} operation(s) written to '{self.pcap_filename}'.")
 
@@ -227,8 +279,8 @@ def datalog2pcap():
                                      description="Convert the LS-BUS datalog of a container to a PCAPNG file.",
                                      formatter_class=make_wide(argparse.ArgumentDefaultsHelpFormatter),
                                      add_help=False,
-                                     epilog="see: https://github.com/grouperenault/fmu_manipulation_toolbox/blob/main/"
-                                            "doc/datalog.md")
+                                     epilog="see: https://grouperenault.github.io/fmu_manipulation_toolbox/"
+                                            "user-guide/fmutool/cli-usage/")
 
     parser.add_argument('-h', '-help', action="help")
 
@@ -236,6 +288,9 @@ def datalog2pcap():
 
     parser.add_argument("-fmu", action="store", dest="fmu_filename", metavar="container.fmu", required=True,
                         help="Container that produced the datalog: it gives the type of bus of each column.")
+
+    parser.add_argument("-output", action="store", dest="pcap_filename", metavar="file.pcapng", default=None,
+                        help="PCAPNG file to write. Default: the datalog with the suffix '.pcapng'.")
 
     parser.add_argument("-debug", action="store_true", dest="debug",
                         help="Add lot of useful log during the process.")
@@ -246,11 +301,11 @@ def datalog2pcap():
         logger.setLevel(logging.DEBUG)
 
     try:
-        DatalogConverter(config.csv_filename, config.fmu_filename).convert()
+        DatalogConverter(config.csv_filename, config.fmu_filename, config.pcap_filename).convert()
     except DatalogError as error:
         logger.critical(f"{error}")
         close_logger(logger)
-        sys.exit(1)
+        sys.exit(error.exit_code)
 
     close_logger(logger)
 
