@@ -45,6 +45,6 @@ def test_datalog3(area_dir):
 def test_datalog_pcap(area_dir):
     reference = Path("REF-nodes-only-datalog.pcapng").read_bytes()
     Assembly("nodes-only.json").make_fmu(fmi_version=3, datalog=True)
-    sys.argv = ["datalog2pcap", "REF-nodes-only-datalog.csv", "-fmu", "nodes-only.fmu"]
+    sys.argv = ["datalog2pcap", "REF-nodes-only-datalog.csv", "-fmu", "nodes-only.fmu", "-lsbus"]
     datalog2pcap()
     assert Path("REF-nodes-only-datalog.pcapng").read_bytes() == reference

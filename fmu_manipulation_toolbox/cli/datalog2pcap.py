@@ -31,6 +31,185 @@ class Operation(NamedTuple):
     data: bytes             # whole operation, header included
 
 
+class Field(NamedTuple):
+    """A field of an operation, as decoded by the Wireshark plugin `fmi_ls_bus.lua`.
+
+    `size` bytes at `offset`, little-endian for the numbers. The format `data` (or `string`) is the payload whose length
+    is the field at `offset` of `size` bytes, followed by the payload itself. `when` restricts the field to the values
+    of the parameter type (byte at offset 8).
+    """
+    name: str
+    offset: int
+    size: int
+    format: str                                 # hex, dec, bool, ether, data, string
+    values: dict[int, str] | None = None
+    when: tuple[int, ...] | None = None
+
+
+FORMAT_ERROR = ("Format Error", (Field("Data Length", 8, 2, "dec"), Field("Data", 8, 2, "data")))
+CAN_ID = Field("ID", 8, 4, "hex")
+CAN_DATA = (Field("Data Length", 14, 2, "dec"), Field("Data", 14, 2, "data"))
+LIN_ID = Field("ID", 8, 1, "hex")
+FLEXRAY_CHANNEL = {0x01: "Channel A", 0x02: "Channel B", 0x03: "Channels A and B"}
+
+#: Name and fields of each operation, by type of bus and operation code: the names and value tables of the plugin.
+OPERATIONS: dict[str, dict[int, tuple[str, tuple[Field, ...]]]] = {
+    "can": {
+        0x01: FORMAT_ERROR,
+        0x10: ("CAN Transmit", (CAN_ID, Field("Ide", 12, 1, "bool"), Field("Rtr", 13, 1, "bool"), *CAN_DATA)),
+        0x11: ("CAN FD Transmit", (CAN_ID, Field("Ide", 12, 1, "bool"), Field("Brs", 13, 1, "bool"),
+                                   Field("Esi", 14, 1, "bool"), Field("Data Length", 15, 2, "dec"),
+                                   Field("Data", 15, 2, "data"))),
+        0x12: ("CAN XL Transmit", (CAN_ID, Field("Ide", 12, 1, "bool"), Field("Sec", 13, 1, "bool"),
+                                   Field("SDT", 14, 1, "hex"), Field("VCID", 15, 1, "hex"),
+                                   Field("AF", 16, 4, "hex"), Field("Data Length", 20, 2, "dec"),
+                                   Field("Data", 20, 2, "data"))),
+        0x20: ("CAN Confirm", (CAN_ID,)),
+        0x30: ("CAN Arbitration Lost", (CAN_ID,)),
+        0x31: ("CAN Bus Error", (CAN_ID,
+                                 Field("Error Code", 12, 1, "hex", {0x01: "Bit error", 0x02: "Bit stuffing error",
+                                                                    0x03: "Form error", 0x04: "CRC error",
+                                                                    0x05: "ACK error", 0x06: "Broken error frame"}),
+                                 Field("Error Flag", 13, 1, "hex", {0x01: "Primary error flag",
+                                                                    0x02: "Secondary error flag"}),
+                                 Field("Is Sender", 14, 1, "bool"))),
+        0x40: ("CAN Configuration", (Field("Parameter Type", 8, 1, "hex",
+                                           {0x01: "CAN baud rate", 0x02: "CAN FD baud rate", 0x03: "CAN XL baud rate",
+                                            0x04: "Arbitration lost behavior"}),
+                                     Field("Baud Rate", 9, 4, "dec", when=(0x01, 0x02, 0x03)),
+                                     Field("Arbitration Lost Behavior", 9, 1, "hex",
+                                           {0x01: "Buffer and retransmit", 0x02: "Discard and notify"},
+                                           when=(0x04,)))),
+        0x41: ("CAN Status", (Field("Status", 8, 1, "hex", {0x01: "Error active", 0x02: "Error passive",
+                                                            0x03: "Bus off"}),)),
+        0x42: ("CAN Wakeup", ()),
+    },
+    "lin": {
+        0x01: FORMAT_ERROR,
+        0x10: ("LIN Transmit", (Field("Frame Part", 8, 1, "hex", {0x01: "Header", 0x02: "Response"}),
+                                Field("ID", 9, 1, "hex"),
+                                Field("Checksum Type", 10, 1, "hex", {0x01: "Classic checksum",
+                                                                      0x02: "Enhanced checksum"}),
+                                Field("Data Length", 11, 1, "dec"), Field("Data", 11, 1, "data"))),
+        0x20: ("LIN Confirm", (LIN_ID,)),
+        0x30: ("LIN Bus Error", (LIN_ID,
+                                 Field("Error Code", 9, 1, "hex",
+                                       {0x01: "Bit error", 0x02: "Checksum error", 0x03: "Identifier parity error",
+                                        0x04: "No response error", 0x05: "Synch field error",
+                                        0x06: "Synch tolerance error", 0x07: "Header timeout error",
+                                        0x08: "Frame error", 0x09: "Physical bus error"}))),
+        0x40: ("LIN Configuration", (Field("Parameter Type", 8, 1, "hex", {0x01: "Baud rate", 0x02: "Node type"}),
+                                     Field("Baud Rate", 9, 4, "dec", when=(0x01,)),
+                                     Field("Node Type", 9, 1, "hex", {0x01: "LIN Commander", 0x02: "LIN Responder"},
+                                           when=(0x02,)))),
+        0x41: ("LIN Wakeup", ()),
+        0x50: ("LIN Wakeup", ()),
+    },
+    "ethernet": {
+        0x01: FORMAT_ERROR,
+        0x10: ("Ethernet Transmit", (Field("Start Delimiter", 8, 1, "hex"), Field("Fragment Counter", 9, 1, "dec"),
+                                     Field("Last Fragment", 10, 1, "bool"),
+                                     Field("Destination Address", 11, 6, "ether"),
+                                     Field("Source Address", 17, 6, "ether"), Field("Type or Length", 23, 2, "hex"),
+                                     Field("Data Length", 25, 4, "dec"), Field("Data", 25, 4, "data"))),
+        0x20: ("Ethernet Confirm", ()),
+        0x30: ("Ethernet Bus Error", (Field("Error Code", 8, 1, "hex", {0x00: "Unknown", 0x01: "Medium busy",
+                                                                        0x02: "Collision"}),
+                                      Field("Is Sender", 9, 1, "bool"))),
+        0x40: ("Ethernet Configuration", (Field("Parameter Type", 8, 1, "hex", {0x00: "Supported PHY types"}),
+                                          Field("MDI Mode", 9, 1, "hex", {0x00: "None", 0x01: "MDI", 0x02: "MDI-X",
+                                                                          0x03: "Auto MDI-X"}),
+                                          Field("Supported PHY Types Length", 10, 2, "dec"),
+                                          Field("Supported PHY Types", 10, 2, "string"))),
+        0x41: ("Ethernet Wakeup", ()),
+    },
+    "flexray": {
+        0x01: FORMAT_ERROR,
+        0x10: ("FlexRay Transmit", (Field("Cycle ID", 8, 1, "dec"), Field("Slot ID", 9, 2, "dec"),
+                                    Field("Channel", 11, 1, "hex", FLEXRAY_CHANNEL),
+                                    Field("Startup Frame Indicator", 12, 1, "bool"),
+                                    Field("Sync Frame Indicator", 13, 1, "bool"),
+                                    Field("Null Frame Indicator", 14, 1, "bool"),
+                                    Field("Payload Preamble Indicator", 15, 1, "bool"),
+                                    Field("Data Length", 16, 1, "dec"), Field("Data", 16, 1, "data"))),
+        0x11: ("FlexRay Cancel", (Field("Cycle ID", 8, 1, "dec"), Field("Slot ID", 9, 2, "dec"),
+                                  Field("Channel", 11, 1, "hex", FLEXRAY_CHANNEL))),
+        0x12: ("FlexRay Confirm", (Field("Cycle ID", 8, 1, "dec"), Field("Slot ID", 9, 2, "dec"),
+                                   Field("Channel", 11, 1, "hex", FLEXRAY_CHANNEL))),
+        0x20: ("FlexRay Bus Error", (Field("Error Flags", 8, 1, "hex"), Field("Cycle ID", 9, 1, "dec"),
+                                     Field("Segment Indicator", 10, 2, "hex", {0xFFFE: "Symbol window",
+                                                                               0xFFFF: "Network idle time"}),
+                                     Field("Channel", 12, 1, "hex", FLEXRAY_CHANNEL))),
+        0x30: ("FlexRay Configuration", (
+            Field("Parameter Type", 8, 1, "hex", {0x01: "FlexRay configuration"}),
+            Field("Macrotick Duration", 9, 4, "dec"), Field("Macroticks per Cycle", 13, 2, "dec"),
+            Field("Cycle Count Max", 15, 1, "dec"), Field("ActionPoint Offset", 16, 1, "dec"),
+            Field("Static Slot Length", 17, 2, "dec"), Field("Number of Static Slots", 19, 2, "dec"),
+            Field("Static Payload Length", 21, 1, "dec"), Field("Minislot ActionPoint Offset", 22, 1, "dec"),
+            Field("Number of Minislots", 23, 2, "dec"), Field("Minislot Length", 25, 1, "dec"),
+            Field("Maximum Dynamic Payload Length", 26, 1, "dec"), Field("Symbol ActionPoint Offset", 27, 1, "dec"),
+            Field("Symbol Window Length", 28, 1, "dec"), Field("NIT Length", 29, 2, "dec"),
+            Field("NM Vector Length", 31, 1, "dec"), Field("Dynamic Slot Idle Time", 32, 4, "dec"),
+            Field("Coldstart Node", 36, 1, "hex", {0x01: "None", 0x02: "TT-D", 0x03: "TT-E", 0x04: "TT-L"}))),
+        0x40: ("FlexRay Start Communication", (Field("Start Time", 8, 8, "dec"),)),
+        0x50: ("FlexRay Symbol", (Field("Cycle ID", 8, 1, "dec"), Field("Channel", 9, 1, "hex", FLEXRAY_CHANNEL),
+                                  Field("Type", 10, 1, "hex", {0x01: "Collision avoidance symbol",
+                                                               0x02: "Media test symbol", 0x03: "Wakeup symbol"}),
+                                  Field("Slot ID", 11, 2, "dec"))),
+    },
+}
+
+
+def operation_name(operation: Operation) -> str | None:
+    """Name of the operation as shown by the plugin, e.g. `CAN Confirm (0x0020)`; None if the plugin does not know
+    it."""
+    try:
+        name = OPERATIONS[operation.bus_type][operation.opcode][0]
+    except KeyError:
+        return None
+    return f"{name} (0x{operation.opcode:04X})"
+
+
+def format_field(field: Field, data: bytes) -> str | None:
+    """Value of the field as shown by the plugin, or None if the operation is too short to hold it."""
+    if field.format in ("data", "string"):
+        if field.offset + field.size > len(data):
+            return None
+        start = field.offset + field.size
+        length = min(int.from_bytes(data[field.offset:start], "little"), max(len(data) - start, 0))
+        value = data[start:start + length]
+        if not value:
+            return None
+        return value.hex().upper() if field.format == "data" else value.decode("ascii", errors="replace")
+
+    if field.offset + field.size > len(data):
+        return None
+    raw = data[field.offset:field.offset + field.size]
+    if field.format == "ether":
+        return ":".join(f"{byte:02x}" for byte in raw)
+    number = int.from_bytes(raw, "little")
+    if field.format == "bool":
+        return "True" if number else "False"
+    shown = f"0x{number:0{2 * field.size}X}" if field.format == "hex" else str(number)
+    if field.values is not None:
+        return f"{field.values.get(number, 'Unknown')} ({shown})"
+    return shown
+
+
+def decode_fields(operation: Operation) -> list[tuple[str, str]]:
+    """(name, value) of the fields of the operation, as decoded by the plugin, without its header."""
+    _, fields = OPERATIONS[operation.bus_type][operation.opcode]
+    parameter_type = operation.data[8] if len(operation.data) > 8 else None
+    decoded = []
+    for field in fields:
+        if field.when is not None and parameter_type not in field.when:
+            continue
+        value = format_field(field, operation.data)
+        if value is not None:
+            decoded.append((field.name, value))
+    return decoded
+
+
 class DatalogReader:
     """Read the LS-BUS operations of a container datalog.
 
@@ -232,13 +411,82 @@ class LsBusEncoder:
         """Nothing is pending at the end of the datalog."""
 
 
+class NativeEncoder:
+    """Operations as native packets of Wireshark, readable without plugin.
+
+    Each column of the datalog has its own interfaces, named after the column: one of the native link type of its bus,
+    and one of link type 252 for the operations without native equivalent. Those are exported PDUs shown as text, with
+    the Protocol and Info columns of the plugin (`FMI-LS-BUS`, `CAN Confirm (0x0020)`) and the decoded fields.
+    Interfaces are created at their first packet.
+    """
+
+    EXP_PDU_TAG_COL_PROT_TEXT = 33
+    EXP_PDU_TAG_COL_INFO_TEXT = 36
+
+    def __init__(self, writer: PcapngWriter):
+        self.writer = writer
+        self.interfaces: dict[tuple[str, int], int] = {}
+
+    def interface(self, column: str, link_type: int) -> int:
+        try:
+            return self.interfaces[(column, link_type)]
+        except KeyError:
+            interface = self.writer.add_interface(link_type, column)
+            self.interfaces[(column, link_type)] = interface
+            return interface
+
+    def write(self, operation: Operation, link_type: int, packet: bytes, comment: str | None = None,
+              timestamp: int | None = None):
+        self.writer.write_packet(self.interface(operation.column, link_type),
+                                 operation.timestamp if timestamp is None else timestamp, packet, comment)
+
+    @classmethod
+    def exported_pdu(cls, tags: list[tuple[int, str]], payload: bytes) -> bytes:
+        """The length of each tag includes its padding, as Wireshark reads them."""
+        header = b""
+        for tag, text in tags:
+            value = text.encode("utf-8")
+            value += bytes(-len(value) % 4)
+            header += struct.pack(">HH", tag, len(value)) + value
+        return header + struct.pack(">HH", LsBusEncoder.EXP_PDU_TAG_END_OF_OPT, 0) + payload
+
+    def write_text(self, operation: Operation, comment: str | None = None):
+        """Operation without native equivalent: its fields as lines of text, then its raw bytes."""
+        lines = [f"OP Code: 0x{operation.opcode:08X}", f"Length: {len(operation.data)}"]
+        lines += [f"{name}: {value}" for name, value in decode_fields(operation)]
+        lines.append(f"Raw: {operation.data.hex().upper()}")
+        packet = self.exported_pdu([(LsBusEncoder.EXP_PDU_TAG_PROTO_NAME, "data-text-lines"),
+                                    (self.EXP_PDU_TAG_COL_PROT_TEXT, "FMI-LS-BUS"),
+                                    (self.EXP_PDU_TAG_COL_INFO_TEXT, operation_name(operation))],
+                                   "".join(f"{line}\n" for line in lines).encode("utf-8"))
+        self.write(operation, LsBusEncoder.LINKTYPE_WIRESHARK_UPPER_PDU, packet, comment)
+
+    def write_unknown(self, operation: Operation):
+        """Operation code unknown to the plugin: raw bytes, as the plugin does not dissect it."""
+        logger.warning(f"Column '{operation.column}': unknown {operation.bus_type} operation 0x{operation.opcode:04X}.")
+        self.write(operation, LsBusEncoder.LINKTYPE_WIRESHARK_UPPER_PDU,
+                   self.exported_pdu([(LsBusEncoder.EXP_PDU_TAG_PROTO_NAME, "data")], operation.data))
+
+    def encode(self, operation: Operation):
+        if operation_name(operation) is None:
+            self.write_unknown(operation)
+        else:
+            self.write_text(operation)
+
+    def finish(self):
+        """Nothing is pending at the end of the datalog."""
+
+
 class DatalogConverter:
     """Convert the LS-BUS operations of a container datalog to a PCAPNG file."""
 
-    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str, pcap_filename: Path | str | None = None):
+    def __init__(self, csv_filename: Path | str, fmu_filename: Path | str, pcap_filename: Path | str | None = None,
+                 lsbus: bool = False):
+        """With `lsbus`, the operations are written for the Wireshark plugin of FMI-LS-BUS, else as native packets."""
         self.csv_filename = Path(csv_filename)
         self.fmu_filename = Path(fmu_filename)
         self.pcap_filename = Path(pcap_filename) if pcap_filename else self.csv_filename.with_suffix(".pcapng")
+        self.lsbus = lsbus
         self.nb_operations = 0
 
     def convert(self):
@@ -253,7 +501,7 @@ class DatalogConverter:
             raise DatalogError(f"Cannot write '{self.pcap_filename}': {error}.", ExitCode.OUTPUT_ERROR) from error
         try:
             with file:
-                encoder = LsBusEncoder(PcapngWriter(file))
+                encoder = (LsBusEncoder if self.lsbus else NativeEncoder)(PcapngWriter(file))
                 if first is not None:
                     encoder.encode(first)
                     self.nb_operations += 1
@@ -292,6 +540,10 @@ def datalog2pcap():
     parser.add_argument("-output", action="store", dest="pcap_filename", metavar="file.pcapng", default=None,
                         help="PCAPNG file to write. Default: the datalog with the suffix '.pcapng'.")
 
+    parser.add_argument("-lsbus", action="store_true", dest="lsbus",
+                        help="Write the operations for the Wireshark plugin of FMI-LS-BUS (exported PDUs), instead of "
+                             "native packets.")
+
     parser.add_argument("-debug", action="store_true", dest="debug",
                         help="Add lot of useful log during the process.")
 
@@ -301,7 +553,8 @@ def datalog2pcap():
         logger.setLevel(logging.DEBUG)
 
     try:
-        DatalogConverter(config.csv_filename, config.fmu_filename, config.pcap_filename).convert()
+        DatalogConverter(config.csv_filename, config.fmu_filename, config.pcap_filename,
+                         config.lsbus).convert()
     except DatalogError as error:
         logger.critical(f"{error}")
         close_logger(logger)

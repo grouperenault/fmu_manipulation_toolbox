@@ -1,4 +1,5 @@
-"""`datalog2pcap`: the operations of the four types of bus, one packet each, for the Wireshark plugin of FMI-LS-BUS.
+"""`datalog2pcap`: the operations of the four types of bus, one packet each, as native packets of Wireshark or, with
+`-lsbus`, for the Wireshark plugin of FMI-LS-BUS.
 
 The container gives the type of bus of the columns of the CSV. Reading the captures back here checks their structure;
 the dissection by the plugin itself is checked when Wireshark is installed.
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -90,11 +92,69 @@ def _read_packets(filename) -> list[tuple[int, str, bytes]]:
     return packets
 
 
+class Capture(NamedTuple):
+    interfaces: list[tuple[int, str]]                       # (link type, name)
+    packets: list[tuple[int, int, bytes, str | None]]       # (interface, microseconds, data, comment)
+
+
+def _options(data: bytes) -> dict[int, bytes]:
+    options = {}
+    offset = 0
+    while offset + 4 <= len(data):
+        code, length = struct.unpack_from("<HH", data, offset)
+        if code == 0:
+            break
+        options[code] = data[offset + 4:offset + 4 + length]
+        offset += 4 + length + (-length % 4)
+    return options
+
+
+def _read_capture(filename) -> Capture:
+    """Interfaces and packets of any capture written by `datalog2pcap`."""
+    data = Path(filename).read_bytes()
+    capture = Capture([], [])
+    offset = 0
+    while offset < len(data):
+        block_type, length = struct.unpack_from("<II", data, offset)
+        assert length % 4 == 0
+        assert struct.unpack_from("<I", data, offset + length - 4)[0] == length
+        body = data[offset + 8:offset + length - 4]
+        if block_type == 0x0A0D0D0A:
+            assert struct.unpack_from("<I", body)[0] == 0x1A2B3C4D
+        elif block_type == 1:
+            link_type = struct.unpack_from("<H", body)[0]
+            capture.interfaces.append((link_type, _options(body[8:]).get(2, b"").decode()))
+        elif block_type == 6:
+            interface, high, low, captured, original = struct.unpack_from("<IIIII", body)
+            assert captured == original
+            assert interface < len(capture.interfaces)
+            packet = body[20:20 + captured]
+            comment = _options(body[20 + captured + (-captured % 4):]).get(1)
+            capture.packets.append((interface, (high << 32) | low, packet, comment.decode() if comment else None))
+        else:
+            pytest.fail(f"unexpected block {block_type:#x}")
+        offset += length
+    return capture
+
+
+def _exported_pdu(packet: bytes) -> tuple[dict[int, str], bytes]:
+    """Tags (text) and payload of an exported PDU."""
+    tags = {}
+    offset = 0
+    while True:
+        tag, length = struct.unpack_from(">HH", packet, offset)
+        offset += 4
+        if tag == 0:
+            return tags, packet[offset:]
+        tags[tag] = packet[offset:offset + length].rstrip(b"\0").decode()
+        offset += length
+
+
 @pytest.mark.parametrize("bus, protocol", [("can", "fmi_ls_bus_can"), ("lin", "fmi_ls_bus_lin"),
                                            ("flexray", "fmi_ls_bus_flexray"), ("ethernet", "fmi_ls_bus_eth")])
 def test_operations_of_each_bus(area_dir, bus, protocol):
     fmu = _build_container(bus)
-    sys.argv = ["datalog2pcap", _write_csv(OPERATION_1 + OPERATION_2), "-fmu", fmu]
+    sys.argv = ["datalog2pcap", _write_csv(OPERATION_1 + OPERATION_2), "-fmu", fmu, "-lsbus"]
     datalog2pcap()
     # Two operations of the first row, nothing for the second one: its clock is not active.
     assert _read_packets("datalog.pcapng") == [(1500000, protocol, OPERATION_1), (1500000, protocol, OPERATION_2)]
@@ -102,7 +162,7 @@ def test_operations_of_each_bus(area_dir, bus, protocol):
 
 def test_truncated_operation_is_reported(area_dir, caplog):
     fmu = _build_container()
-    DatalogConverter(_write_csv(OPERATION_1 + struct.pack("<II", 0x20, 99)), fmu).convert()
+    DatalogConverter(_write_csv(OPERATION_1 + struct.pack("<II", 0x20, 99)), fmu, lsbus=True).convert()
     assert _read_packets("datalog.pcapng") == [(1500000, "fmi_ls_bus_can", OPERATION_1)]
     assert "invalid length 99" in caplog.text
 
@@ -171,10 +231,62 @@ def test_exit_code_of_an_unwritable_capture(area_dir):
 
 def test_output_option(area_dir):
     fmu = _build_container()
-    sys.argv = ["datalog2pcap", _write_csv(OPERATION_1), "-fmu", fmu, "-output", "capture.pcapng"]
+    sys.argv = ["datalog2pcap", _write_csv(OPERATION_1), "-fmu", fmu, "-output", "capture.pcapng", "-lsbus"]
     datalog2pcap()
     assert _read_packets("capture.pcapng") == [(1500000, "fmi_ls_bus_can", OPERATION_1)]
     assert not Path("datalog.pcapng").exists()
+
+
+@pytest.mark.parametrize("bus, name", [("can", "CAN Confirm"), ("lin", "LIN Confirm"),
+                                       ("flexray", "FlexRay Bus Error"), ("ethernet", "Ethernet Confirm")])
+def test_native_text_packet_of_each_bus(area_dir, bus, name):
+    fmu = _build_container(bus)
+    confirm = struct.pack("<IIB", 0x20, 9, 0x05)
+    sys.argv = ["datalog2pcap", _write_csv(confirm), "-fmu", fmu]
+    datalog2pcap()
+    capture = _read_capture("datalog.pcapng")
+    assert capture.interfaces == [(252, "node1.CanChannel.Tx_Data")]
+    assert len(capture.packets) == 1
+    interface, timestamp, packet, comment = capture.packets[0]
+    assert (interface, timestamp, comment) == (0, 1500000, None)
+    tags, payload = _exported_pdu(packet)
+    assert tags == {12: "data-text-lines", 33: "FMI-LS-BUS", 36: f"{name} (0x0020)"}
+    lines = payload.decode().splitlines()
+    assert lines[:2] == ["OP Code: 0x00000020", "Length: 9"]
+    assert lines[-1] == f"Raw: {confirm.hex().upper()}"
+
+
+def test_native_text_packet_decodes_the_fields_of_the_plugin(area_dir):
+    fmu = _build_container()
+    status = struct.pack("<IIB", 0x41, 9, 0x01)
+    configuration = struct.pack("<IIBI", 0x40, 13, 0x02, 2000000)
+    DatalogConverter(_write_csv(status + configuration), fmu).convert()
+    texts = [_exported_pdu(packet)[1].decode().splitlines()[2:-1]
+             for _, _, packet, _ in _read_capture("datalog.pcapng").packets]
+    assert texts == [["Status: Error active (0x01)"],
+                     ["Parameter Type: CAN FD baud rate (0x02)", "Baud Rate: 2000000"]]
+
+
+def test_native_unknown_operation_is_raw(area_dir, caplog):
+    fmu = _build_container()
+    unknown = struct.pack("<II", 0x99, 8)
+    DatalogConverter(_write_csv(unknown), fmu).convert()
+    [(_, _, packet, _)] = _read_capture("datalog.pcapng").packets
+    assert _exported_pdu(packet) == ({12: "data"}, unknown)
+    assert "unknown can operation 0x0099" in caplog.text
+
+
+def test_native_interfaces_are_named_after_the_columns(area_dir):
+    fmu = _build_container()
+    confirm = struct.pack("<II", 0x42, 8)
+    Path("datalog.csv").write_text("time,node1.CanChannel.Tx_Data,node2.CanChannel.Tx_Data\n"
+                                   f"1,{confirm.hex()},{confirm.hex()}\n"
+                                   f"2,{confirm.hex()},\n")
+    DatalogConverter("datalog.csv", fmu).convert()
+    capture = _read_capture("datalog.pcapng")
+    assert capture.interfaces == [(252, "node1.CanChannel.Tx_Data"), (252, "node2.CanChannel.Tx_Data")]
+    assert [(interface, timestamp) for interface, timestamp, _, _ in capture.packets] == [(0, 1000000), (1, 1000000),
+                                                                                      (0, 2000000)]
 
 
 def test_can_option_is_removed(area_dir):
@@ -188,7 +300,7 @@ def test_can_option_is_removed(area_dir):
                                            ("flexray", "fmi_ls_bus_flexray"), ("ethernet", "fmi_ls_bus_eth")])
 def test_capture_is_dissected_by_the_plugin(area_dir, bus, protocol):
     fmu = _build_container(bus)
-    DatalogConverter(_write_csv(OPERATION_1), fmu).convert()
+    DatalogConverter(_write_csv(OPERATION_1), fmu, lsbus=True).convert()
     output = subprocess.run([TSHARK, "-X", f"lua_script:{PLUGIN}", "-r", "datalog.pcapng", "-T", "fields",
                              "-e", "frame.protocols", "-e", "_ws.col.Protocol", "-e", "_ws.col.Info"],
                             capture_output=True, text=True, check=True).stdout
