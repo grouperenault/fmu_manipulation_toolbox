@@ -423,6 +423,25 @@ class NativeEncoder:
     EXP_PDU_TAG_COL_PROT_TEXT = 33
     EXP_PDU_TAG_COL_INFO_TEXT = 36
 
+    LINKTYPE_CAN_SOCKETCAN = 227
+    CAN_EFF_FLAG = 0x80000000
+    CAN_RTR_FLAG = 0x40000000
+    CAN_ERR_FLAG = 0x20000000
+    CANFD_BRS = 0x01
+    CANFD_ESI = 0x02
+    CANFD_FDF = 0x04
+    CANXL_SEC = 0x01
+    CANXL_XLF = 0x80
+    CAN_ERR_CRTL = 0x04
+    CAN_ERR_PROT = 0x08
+    CAN_ERR_ACK = 0x20
+    CAN_ERR_BUSOFF = 0x40
+    CAN_ERR_CRTL_PASSIVE = 0x10 | 0x20          # RX and TX passive
+    CAN_ERR_PROT_TX = 0x80
+    CAN_ERR_PROT_LOC_CRC_SEQ = 0x08
+    #: Type of protocol error (data[2]) of each LS-BUS error code of CAN, or location (data[3]) for the CRC error.
+    CAN_PROT_ERRORS = {0x01: (0x01, 0), 0x02: (0x04, 0), 0x03: (0x02, 0), 0x04: (0, CAN_ERR_PROT_LOC_CRC_SEQ)}
+
     def __init__(self, writer: PcapngWriter):
         self.writer = writer
         self.interfaces: dict[tuple[str, int], int] = {}
@@ -467,10 +486,96 @@ class NativeEncoder:
         self.write(operation, LsBusEncoder.LINKTYPE_WIRESHARK_UPPER_PDU,
                    self.exported_pdu([(LsBusEncoder.EXP_PDU_TAG_PROTO_NAME, "data")], operation.data))
 
+    @staticmethod
+    def payload(operation: Operation, length_offset: int, length_size: int) -> bytes | None:
+        """Payload of the operation, after its length; None if the operation does not hold it entirely."""
+        start = length_offset + length_size
+        if start > len(operation.data):
+            return None
+        length = int.from_bytes(operation.data[length_offset:start], "little")
+        if start + length > len(operation.data):
+            return None
+        return operation.data[start:start + length]
+
+    @staticmethod
+    def lost_fields(operation: Operation, names: tuple[str, ...]) -> str | None:
+        """Comment with the fields that the native packet cannot carry."""
+        fields = [f"{name}: {value}" for name, value in decode_fields(operation) if name in names]
+        return f"{operation_name(operation)}: {', '.join(fields)}" if fields else None
+
+    def write_can(self, operation: Operation, can_id: int, payload: bytes, flags: int = 0,
+                  comment: str | None = None):
+        """SocketCAN frame: CAN ID (big-endian), payload length, flags of CAN FD, reserved, payload."""
+        self.write(operation, self.LINKTYPE_CAN_SOCKETCAN,
+                   struct.pack(">IBBH", can_id, len(payload), flags, 0) + payload, comment)
+
+    def write_can_error(self, operation: Operation, error_class: int, data: bytes, comment: str | None = None):
+        """SocketCAN error frame: the class is in the CAN ID, the details in the 8 bytes of payload."""
+        self.write_can(operation, self.CAN_ERR_FLAG | error_class, data.ljust(8, b"\0"), comment=comment)
+
+    def encode_can(self, operation: Operation) -> bool:
+        data = operation.data
+        if operation.opcode in (0x10, 0x11) and len(data) >= 16:
+            can_id, ide = struct.unpack_from("<IB", data, 8)
+            can_id &= 0x1FFFFFFF if ide else 0x7FF
+            can_id |= self.CAN_EFF_FLAG if ide else 0
+            if operation.opcode == 0x10:
+                payload = self.payload(operation, 14, 2)
+                if payload is None:
+                    return False
+                rtr = data[13]
+                self.write_can(operation, can_id | (self.CAN_RTR_FLAG if rtr else 0), payload)
+            else:
+                payload = self.payload(operation, 15, 2)
+                if payload is None:
+                    return False
+                brs, esi = data[13], data[14]
+                self.write_can(operation, can_id, payload,
+                               self.CANFD_FDF | (self.CANFD_BRS if brs else 0) | (self.CANFD_ESI if esi else 0))
+            return True
+
+        if operation.opcode == 0x12 and len(data) >= 22:
+            # CAN XL: priority (11 bits) and VCID in a big-endian word, flags, SDT, length and AF in little-endian
+            can_id, ide, sec, sdt, vcid, af = struct.unpack_from("<IBBBBI", data, 8)
+            payload = self.payload(operation, 20, 2)
+            if payload is None:
+                return False
+            lost = (("ID",) if can_id > 0x7FF else ()) + (("Ide",) if ide else ())
+            self.write(operation, self.LINKTYPE_CAN_SOCKETCAN,
+                       struct.pack(">I", (vcid << 16) | (can_id & 0x7FF)) +
+                       struct.pack("<BBHI", self.CANXL_XLF | (self.CANXL_SEC if sec else 0), sdt, len(payload), af) +
+                       payload, self.lost_fields(operation, lost))
+            return True
+
+        if operation.opcode == 0x31 and len(data) >= 15:
+            error_code, is_sender = data[12], data[14]
+            if error_code in self.CAN_PROT_ERRORS:
+                error_type, location = self.CAN_PROT_ERRORS[error_code]
+                error_type |= self.CAN_ERR_PROT_TX if is_sender else 0
+                self.write_can_error(operation, self.CAN_ERR_PROT, bytes([0, 0, error_type, location]),
+                                     self.lost_fields(operation, ("ID", "Error Flag")))
+                return True
+            if error_code == 0x05:
+                self.write_can_error(operation, self.CAN_ERR_ACK, b"",
+                                     self.lost_fields(operation, ("ID", "Error Flag", "Is Sender")))
+                return True
+            return False
+
+        if operation.opcode == 0x41 and len(data) >= 9:
+            if data[8] == 0x02:
+                self.write_can_error(operation, self.CAN_ERR_CRTL, bytes([0, self.CAN_ERR_CRTL_PASSIVE]))
+                return True
+            if data[8] == 0x03:
+                self.write_can_error(operation, self.CAN_ERR_BUSOFF, b"")
+                return True
+        return False
+
     def encode(self, operation: Operation):
         if operation_name(operation) is None:
             self.write_unknown(operation)
-        else:
+            return
+        native = getattr(self, f"encode_{operation.bus_type}", None)
+        if native is None or not native(operation):
             self.write_text(operation)
 
     def finish(self):

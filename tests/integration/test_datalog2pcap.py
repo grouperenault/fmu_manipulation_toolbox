@@ -289,6 +289,74 @@ def test_native_interfaces_are_named_after_the_columns(area_dir):
                                                                                       (0, 2000000)]
 
 
+def _native(bus: str, operations: bytes) -> Capture:
+    """Native capture of operations of the column `node1.CanChannel.Tx_Data`, at 1.5 s."""
+    fmu = _build_container(bus)
+    DatalogConverter(_write_csv(operations), fmu).convert()
+    return _read_capture("datalog.pcapng")
+
+
+def _native_packets(capture: Capture) -> list[tuple[int, bytes, str | None]]:
+    """(link type, data, comment) of each packet."""
+    return [(capture.interfaces[interface][0], packet, comment) for interface, _, packet, comment in capture.packets]
+
+
+def _info(packet: bytes) -> str:
+    return _exported_pdu(packet)[0][36]
+
+
+def _can_transmit(can_id, ide, rtr, data) -> bytes:
+    return struct.pack("<IIIBBH", 0x10, 16 + len(data), can_id, ide, rtr, len(data)) + data
+
+
+def test_native_can_frames(area_dir):
+    capture = _native("can", _can_transmit(0x123, 0, 0, b"\x01\x02") + _can_transmit(0x1ABCDEF, 1, 0, b"\x09") +
+                      _can_transmit(0x7FF, 0, 1, b"") +
+                      struct.pack("<IIIBBBH", 0x11, 17 + 12, 0x456, 0, 1, 1, 12) + bytes(range(12)) +
+                      struct.pack("<IIIBBBBIH", 0x12, 22 + 3, 0x0AB, 0, 1, 0x07, 0x05, 0xCAFEBABE, 3) + b"xyz")
+    assert capture.interfaces == [(227, "node1.CanChannel.Tx_Data")]
+    assert _native_packets(capture) == [
+        (227, struct.pack(">IBBH", 0x123, 2, 0, 0) + b"\x01\x02", None),
+        (227, struct.pack(">IBBH", 0x81ABCDEF, 1, 0, 0) + b"\x09", None),
+        (227, struct.pack(">IBBH", 0x400007FF, 0, 0, 0), None),
+        (227, struct.pack(">IBBH", 0x456, 12, 0x07, 0) + bytes(range(12)), None),
+        (227, struct.pack(">I", 0x000500AB) + struct.pack("<BBHI", 0x81, 0x07, 3, 0xCAFEBABE) + b"xyz", None)]
+
+
+def test_native_can_xl_lost_fields(area_dir):
+    capture = _native("can", struct.pack("<IIIBBBBIH", 0x12, 22, 0x1234, 1, 0, 0, 0, 0, 0))
+    [(_, _, comment)] = _native_packets(capture)
+    assert comment == "CAN XL Transmit (0x0012): ID: 0x00001234, Ide: True"
+
+
+def test_native_can_errors(area_dir):
+    def bus_error(code, flag, is_sender):
+        return struct.pack("<IIIBBB", 0x31, 15, 0x123, code, flag, is_sender)
+
+    capture = _native("can", bus_error(0x01, 0x01, 1) + bus_error(0x04, 0x02, 0) + bus_error(0x05, 0x01, 1) +
+                      bus_error(0x06, 0x01, 0) + struct.pack("<IIB", 0x41, 9, 0x02) +
+                      struct.pack("<IIB", 0x41, 9, 0x03) + struct.pack("<IIB", 0x41, 9, 0x01))
+    assert capture.interfaces == [(227, "node1.CanChannel.Tx_Data"), (252, "node1.CanChannel.Tx_Data")]
+    packets = _native_packets(capture)
+    assert packets[:3] == [
+        (227, struct.pack(">IBBH", 0x20000008, 8, 0, 0) + bytes([0, 0, 0x81, 0, 0, 0, 0, 0]),
+         "CAN Bus Error (0x0031): ID: 0x00000123, Error Flag: Primary error flag (0x01)"),
+        (227, struct.pack(">IBBH", 0x20000008, 8, 0, 0) + bytes([0, 0, 0, 0x08, 0, 0, 0, 0]),
+         "CAN Bus Error (0x0031): ID: 0x00000123, Error Flag: Secondary error flag (0x02)"),
+        (227, struct.pack(">IBBH", 0x20000020, 8, 0, 0) + bytes(8),
+         "CAN Bus Error (0x0031): ID: 0x00000123, Error Flag: Primary error flag (0x01), Is Sender: True")]
+    assert packets[3][0] == 252 and _info(packets[3][1]) == "CAN Bus Error (0x0031)"     # broken error frame
+    assert packets[4:6] == [(227, struct.pack(">IBBH", 0x20000004, 8, 0, 0) + bytes([0, 0x30, 0, 0, 0, 0, 0, 0]), None),
+                            (227, struct.pack(">IBBH", 0x20000040, 8, 0, 0) + bytes(8), None)]
+    assert packets[6][0] == 252 and _info(packets[6][1]) == "CAN Status (0x0041)"         # error active
+
+
+def test_native_can_inconsistent_length_is_text(area_dir):
+    transmit = struct.pack("<IIIBBH", 0x10, 17, 0x123, 0, 0, 4) + b"\x01"      # 4 bytes declared, 1 present
+    [(link_type, packet, _)] = _native_packets(_native("can", transmit))
+    assert link_type == 252 and _info(packet) == "CAN Transmit (0x0010)"
+
+
 def test_can_option_is_removed(area_dir):
     sys.argv = ["datalog2pcap", "-can", "datalog.csv"]
     with pytest.raises(SystemExit):
