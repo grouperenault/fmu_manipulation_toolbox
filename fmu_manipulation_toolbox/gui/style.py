@@ -183,6 +183,17 @@ _COMMON_STYLE = """
         selection-color: #ffffff;
         alternate-background-color: #35353d;
     }}
+    /* The native macOS style draws the check box of only one cell per view: images for every platform. */
+    QTableView::indicator {{
+        width: 18px;
+        height: 18px;
+    }}
+    QTableView::indicator:checked {{
+        image: url(images:checkbox-checked.png);
+    }}
+    QTableView::indicator:unchecked {{
+        image: url(images:checkbox-unchecked.png);
+    }}
     QHeaderView::section {{
         background-color: #3a3a44;
         color: #dddddd;
