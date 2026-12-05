@@ -114,7 +114,7 @@ FMU Manipulation Toolbox comes with the following commands:
 - `fmutool-gui`: a graphical interface for `fmutool`.
 - `fmucontainer`: to combine FMUs inside FMU Containers.
 - `fmusplit`: to extract FMUs from a FMU Container.
-- (experimental) `datalog2pcap`: to convert logs from FMU containers to PCAP files.
+- `datalog2pcap`: to convert the LS-BUS logs of FMU containers to PCAPNG files for Wireshark.
 
 
 # 🚀 API

@@ -11,7 +11,7 @@ FMU Manipulation Toolbox provides four main commands:
 | `fmutool`      | FMU analysis and manipulation                |
 | `fmucontainer` | FMU container creation                       |
 | `fmusplit`     | Extract FMUs from a container                |
-| `datalog2pcap` | Convert LS-BUS datalog CSV to PCAPNG (experimental) |
+| `datalog2pcap` | Convert LS-BUS datalog CSV to PCAPNG                 |
 
 For AI agents, `fmutool-mcp` serves the tools of the [AI assistant](../fmucontainer/ai-assistant.md) to an MCP
 client, and `fmutool-agent` offers the same tools as a JSON command line (see [Agent skills](../agent-skills.md)).
@@ -498,15 +498,9 @@ fmusplit -fmu container1.fmu -fmu container2.fmu
 
 ## datalog2pcap: Convert Datalog to PCAPNG
 
-!!! warning "Experimental"
-    This tool is still experimental. The interface may change in future versions.
-
 The `datalog2pcap` command converts the datalog CSV files of FMU containers holding LS-BUS enabled FMUs (produced with the
-`-datalog` option) into PCAPNG files, for all the buses: CAN, LIN, FlexRay and Ethernet. Each bus operation is one packet.
-
-Opening them in Wireshark requires the [FMI-LS-BUS plugin](https://github.com/modelica/fmi-ls-bus/tree/main/wireshark-plugin),
-including for CAN: copy `fmi_ls_bus.lua` to the **Personal Lua Plugins** directory shown in **Help > About Wireshark >
-Folders**.
+`-datalog` option) into PCAPNG files for Wireshark, for all the buses: CAN, LIN, FlexRay and Ethernet. Each bus
+operation is one packet, as with the [Wireshark plugin of FMI-LS-BUS](https://github.com/modelica/fmi-ls-bus/tree/main/wireshark-plugin).
 
 ### Basic Syntax
 
@@ -514,8 +508,8 @@ Folders**.
 datalog2pcap datalog.csv -fmu container.fmu
 ```
 
-It writes `datalog.pcapng`. The container gives the type of bus of each column of the CSV file: an operation code does not
-tell it, as `0x10` exists on the four buses.
+It writes `datalog.pcapng`, which Wireshark opens **without any plugin**. The container gives the type of bus of each
+column of the CSV file: an operation code does not tell it, as `0x10` exists on the four buses.
 
 The CSV file may have been written in any locale: with a semicolon between its columns and a decimal comma, or not.
 
@@ -525,22 +519,76 @@ The CSV file may have been written in any locale: with a semicolon between its c
 |---|---|
 | `datalog.csv` | Datalog CSV file with LS-BUS data and clocks. |
 | `-fmu container.fmu` | Container that produced the datalog. Required. |
+| `-output file.pcapng` | PCAPNG file to write. Default: the datalog with the suffix `.pcapng`. |
+| `-lsbus` | Write the operations for the Wireshark plugin of FMI-LS-BUS instead of native packets. |
 | `-debug` | Enable verbose logging. |
 
+### Native packets
+
+Each column of the datalog has its own interface in the capture, named after the column
+(`node1.CanChannel.Tx_Data`): filter on it with `frame.interface_name == "node1.CanChannel.Tx_Data"`.
+
+| Bus | Operation | Packet |
+|---|---|---|
+| CAN (SocketCAN) | Transmit, CAN FD Transmit, CAN XL Transmit | CAN, CAN FD or CAN XL frame |
+| | Bus Error (bit, stuffing, form, CRC, ACK error) | Error frame (protocol violation or no acknowledgment) |
+| | Status (error passive, bus off) | Error frame (controller problems or bus off) |
+| LIN | Transmit, response part | LIN frame |
+| | Bus Error (checksum, identifier parity, no response, frame error) | LIN frame with its error flag |
+| | Wakeup | LIN event *Wake-up event by Wake-up signal* |
+| FlexRay | Transmit | FlexRay frame, one per channel when sent on channels A and B |
+| | Symbol | FlexRay symbol |
+| Ethernet | Transmit | Ethernet frame (without FCS) |
+
+The other operations have no native equivalent: Format Error, Confirm, Arbitration Lost, Configuration, the header
+part of a LIN Transmit, CAN Wakeup, CAN Status *error active*, the other error codes... They are shown as Wireshark
+shows them with the plugin: the **Protocol** column is `FMI-LS-BUS`, the **Info** column names the operation
+(`CAN Confirm (0x0020)`), and the packet holds its fields as lines of text, then its raw bytes. An operation code
+unknown to the plugin is written as raw bytes, with a warning.
+
+Some details:
+
+- The fields that a native packet cannot carry are kept in its **comment** (`frame.comment`, also in the
+  *Expert Information*): e.g. the ID and the error flag of a CAN Bus Error, the symbol type of a FlexRay Symbol, the
+  start delimiter (other than `0xD5`) and the number of fragments of an Ethernet frame.
+- The LIN checksum and the FlexRay header CRC are not carried by LS-BUS: they are written as `0`.
+- The fragments of an Ethernet frame are reassembled, per column, until the one with *Last Fragment*: the frame has
+  the time of this last fragment. Neither the start delimiter nor the fragment counter are checked. The fragments of
+  a frame incomplete at the end of the datalog are written as text, with a warning.
+- A Transmit operation whose data length exceeds the operation is written as text.
+
+### Output for the Wireshark plugin
+
+With `-lsbus`, each operation is an exported PDU (link type 252) for the
+[FMI-LS-BUS plugin](https://github.com/modelica/fmi-ls-bus/tree/main/wireshark-plugin), on a single interface: copy
+`fmi_ls_bus.lua` to the **Personal Lua Plugins** directory shown in **Help > About Wireshark > Folders**.
+
+```bash
+datalog2pcap datalog.csv -fmu container.fmu -lsbus
+```
+
+### Errors
+
+A datalog or a container that cannot be read, a missing `time` column, a cell that is not valid (data that is not
+hexadecimal, a time that is not a number) stop the conversion, with the line and the column of the cell: no PCAPNG
+file is left behind. See the [exit codes](#exit-codes). An operation whose length is invalid is skipped with a warning,
+like the end of its cell.
+
 !!! warning "Migration"
-    The option `-can` and the PCAP output are removed.
+    The default output is made of native packets: add `-lsbus` to get the output of the previous versions, for the
+    plugin. The option `-can` and the PCAP output are removed.
 
 ## Exit Codes
 
-`fmutool`, `fmucontainer` and `fmusplit` share the same exit codes:
+`fmutool`, `fmucontainer`, `fmusplit` and `datalog2pcap` share the same exit codes:
 
 | Code | Meaning |
 |-----:|---------|
 | `0`  | Success |
 | `1`  | Unexpected internal error (reported with a Python traceback) |
 | `2`  | Invalid command line (also `-input` and `-output` pointing to the same file) |
-| `3`  | Input file missing or unreadable |
-| `4`  | Invalid input: not an FMU or not a container, invalid assembly, unreadable `modelDescription.xml` |
+| `3`  | Input file missing or unreadable (FMU, container, datalog) |
+| `4`  | Invalid input: not an FMU or not a container, invalid assembly, unreadable `modelDescription.xml`, invalid datalog |
 | `5`  | Operation or build refused or failed (e.g. an operation that would break the FMI standard) |
 | `6`  | Output cannot be written |
 | `7`  | `-check`: the FMU is not compliant |
@@ -614,7 +662,7 @@ fmutool -input X.fmu -compile-sources -debug -output Y.fmu   # Compile, show the
 fmucontainer -container config.json -fmu-directory ./fmus
 fmusplit -fmu container.fmu
 
-# Datalog conversion (experimental)
+# Datalog conversion
 datalog2pcap datalog.csv -fmu container.fmu
 ```
 

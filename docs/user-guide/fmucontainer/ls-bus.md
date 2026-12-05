@@ -86,7 +86,8 @@ its terminals, the type, causality and clock of `Tx_Data`, `Rx_Data`, `Tx_Clock`
 ## Analyzing the traffic
 
 With the `-datalog` option, the container logs its variables in a CSV file. [`datalog2pcap`](../fmutool/cli-usage.md#datalog2pcap-convert-datalog-to-pcapng)
-converts it for Wireshark.
+converts it for Wireshark: native CAN, LIN, FlexRay and Ethernet packets, readable without plugin, one interface per
+LS-BUS variable. With `-lsbus`, it writes the operations for the Wireshark plugin of FMI-LS-BUS.
 
 ## Step-by-step example
 

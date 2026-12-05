@@ -101,3 +101,21 @@ Ethernet *Type or Length* as little-endian: it is written big-endian in the nati
    (remove "(experimental)"), `CHANGELOG.md` and `docs/whats-new.md` (🔴 **BREAKING** native output by default,
    `-lsbus`), then move this plan to `docs/local/done/`.
    *Commit*: `docs: datalog2pcap native output, -lsbus, -output and exit codes`
+
+## Notes
+
+- Fully implemented on 2026-12-05, checked with tshark 4.6.2 (native packets, comments, interfaces).
+- **D5 refined with the user** (step 7): the LS-BUS specification refers to IEEE 802.3 clause 99 (MAC Merge) without
+  giving the values of the start delimiters nor the encoding of the fragment counter. The reassembly is per column, on
+  *Last Fragment* only; neither the start delimiter nor the fragment counter are checked. The fragments of a frame
+  incomplete at the end of the datalog are written as text at the end of the capture.
+- **D7 adjusted to what the native packets carry**: the ID of a LIN Bus Error is in the protected ID, and *Is Sender*
+  of a CAN protocol error is the flag `CAN_ERR_PROT_TX`, so they are not in the comment. The comment of an Ethernet
+  frame names the start delimiter only when it is not `0xD5`, and the number of fragments only when there are several.
+  A FlexRay Symbol keeps its cycle ID, type and slot ID in the comment (the native symbol has none of them). A CAN XL
+  frame keeps its ID when it exceeds 11 bits, and *Ide* when it is set.
+- LIN: Wireshark 4.6.2 does not know the message types 1 and 2 of the LIN link type; a Wakeup is an event (message
+  type 3) `0xB0B00004` *Wake-up event by Wake-up signal*. The protected ID is written without its parity bits (D6).
+- FlexRay: `nullFrameIndicator` of LS-BUS is TRUE for a null frame (`fmi3LsBusFlexRay.h`), the native bit is 0 for a
+  null frame.
+- `test_lsbus.py::test_ls_bus_datalog_with_a_decimal_comma` compares the default output with the native reference.
