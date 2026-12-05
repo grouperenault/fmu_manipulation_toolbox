@@ -457,9 +457,14 @@ class NativeEncoder:
     #: Measurement header of each LS-BUS channel: channels A and B give a packet each.
     FLEXRAY_CHANNELS = {0x01: (0,), 0x02: (FLEXRAY_CHANNEL_B,), 0x03: (0, FLEXRAY_CHANNEL_B)}
 
+    LINKTYPE_ETHERNET = 1
+    ETHERNET_SFD = 0xD5
+
     def __init__(self, writer: PcapngWriter):
         self.writer = writer
         self.interfaces: dict[tuple[str, int], int] = {}
+        #: Fragments of the Ethernet frame being received, by column.
+        self.fragments: dict[str, list[Operation]] = {}
 
     def interface(self, column: str, link_type: int) -> int:
         try:
@@ -639,6 +644,27 @@ class NativeEncoder:
             return True
         return False
 
+    def encode_ethernet(self, operation: Operation) -> bool:
+        """Fragments are reassembled, per column, until the one with `Last Fragment`: the frame has its timestamp.
+        Neither the start delimiter nor the fragment counter are checked."""
+        if operation.opcode != 0x10 or len(operation.data) < 29 or self.payload(operation, 25, 4) is None:
+            return False
+        fragments = self.fragments.setdefault(operation.column, [])
+        fragments.append(operation)
+        if not operation.data[10]:          # not the last fragment
+            return True
+        del self.fragments[operation.column]
+
+        first = fragments[0].data
+        frame = first[11:23] + struct.pack(">H", struct.unpack_from("<H", first, 23)[0])
+        frame += b"".join(self.payload(fragment, 25, 4) for fragment in fragments)
+        lost = [f"Start Delimiter: 0x{first[8]:02X}"] if first[8] != self.ETHERNET_SFD else []
+        if len(fragments) > 1:
+            lost.append(f"Fragments: {len(fragments)}")
+        self.write(operation, self.LINKTYPE_ETHERNET, frame,
+                   f"{operation_name(operation)}: {', '.join(lost)}" if lost else None)
+        return True
+
     def encode(self, operation: Operation):
         if operation_name(operation) is None:
             self.write_unknown(operation)
@@ -648,7 +674,13 @@ class NativeEncoder:
             self.write_text(operation)
 
     def finish(self):
-        """Nothing is pending at the end of the datalog."""
+        """The fragments of an incomplete Ethernet frame are written as text."""
+        for column, fragments in self.fragments.items():
+            logger.warning(f"Column '{column}': Ethernet frame incomplete at the end of the datalog, "
+                           f"{len(fragments)} fragment(s) without the last one.")
+            for fragment in fragments:
+                self.write_text(fragment)
+        self.fragments.clear()
 
 
 class DatalogConverter:

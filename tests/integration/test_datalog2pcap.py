@@ -399,6 +399,53 @@ def test_native_flexray(area_dir):
                                                    "Type: Wakeup symbol (0x03), Slot ID: 12")]
 
 
+DESTINATION = bytes.fromhex("FFFFFFFFFFFF")
+SOURCE = bytes.fromhex("020000000001")
+
+
+def _ethernet(data: bytes, last=1, delimiter=0xD5, counter=0, type_or_length=0x0800) -> bytes:
+    return struct.pack("<IIBBB6s6sHI", 0x10, 29 + len(data), delimiter, counter, last, DESTINATION, SOURCE,
+                       type_or_length, len(data)) + data
+
+
+def test_native_ethernet(area_dir):
+    capture = _native("ethernet", _ethernet(b"\x45" + bytes(45)) + _ethernet(b"abc", delimiter=0x07))
+    assert capture.interfaces == [(1, "node1.CanChannel.Tx_Data")]
+    assert _native_packets(capture) == [
+        (1, DESTINATION + SOURCE + b"\x08\x00\x45" + bytes(45), None),
+        (1, DESTINATION + SOURCE + b"\x08\x00abc", "Ethernet Transmit (0x0010): Start Delimiter: 0x07")]
+
+
+def test_native_ethernet_fragments_are_reassembled(area_dir):
+    fmu = _build_container("ethernet")
+    rows = [_ethernet(b"abc", last=0, delimiter=0xE6), _ethernet(b"def", last=0, delimiter=0x61, counter=1),
+            _ethernet(b"ghi", last=1, delimiter=0x52, counter=2)]
+    Path("datalog.csv").write_text("time,node1.CanChannel.Tx_Data\n" +
+                                   "".join(f"{index},{row.hex()}\n" for index, row in enumerate(rows)))
+    DatalogConverter("datalog.csv", fmu).convert()
+    capture = _read_capture("datalog.pcapng")
+    assert capture.packets == [(0, 2000000, DESTINATION + SOURCE + b"\x08\x00abcdefghi",
+                                "Ethernet Transmit (0x0010): Start Delimiter: 0xE6, Fragments: 3")]
+
+
+def test_native_ethernet_fragments_per_column(area_dir):
+    fmu = _build_container("ethernet")
+    first, last = _ethernet(b"abc", last=0).hex(), _ethernet(b"def").hex()
+    Path("datalog.csv").write_text("time,node1.CanChannel.Tx_Data,node2.CanChannel.Tx_Data\n"
+                                   f"1,{first},{first}\n2,{last},\n3,,{last}\n")
+    DatalogConverter("datalog.csv", fmu).convert()
+    capture = _read_capture("datalog.pcapng")
+    assert capture.interfaces == [(1, "node1.CanChannel.Tx_Data"), (1, "node2.CanChannel.Tx_Data")]
+    assert [(interface, timestamp, packet[14:]) for interface, timestamp, packet, _ in capture.packets] == [
+        (0, 2000000, b"abcdef"), (1, 3000000, b"abcdef")]
+
+
+def test_native_ethernet_incomplete_frame_is_text(area_dir, caplog):
+    capture = _native("ethernet", _ethernet(b"abc", last=0) + _ethernet(b"def", last=0))
+    assert [_info(packet) for _, packet, _ in _native_packets(capture)] == ["Ethernet Transmit (0x0010)"] * 2
+    assert "2 fragment(s) without the last one" in caplog.text
+
+
 def test_can_option_is_removed(area_dir):
     sys.argv = ["datalog2pcap", "-can", "datalog.csv"]
     with pytest.raises(SystemExit):
