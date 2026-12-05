@@ -442,6 +442,14 @@ class NativeEncoder:
     #: Type of protocol error (data[2]) of each LS-BUS error code of CAN, or location (data[3]) for the CRC error.
     CAN_PROT_ERRORS = {0x01: (0x01, 0), 0x02: (0x04, 0), 0x03: (0x02, 0), 0x04: (0, CAN_ERR_PROT_LOC_CRC_SEQ)}
 
+    LINKTYPE_LIN = 212
+    LIN_FORMAT_REVISION = 1
+    LIN_FRAME = 0
+    LIN_EVENT = 3
+    LIN_EVENT_WAKEUP = 0xB0B00004               # wake-up event by wake-up signal
+    #: Error flag of the LIN link type for each LS-BUS error code of LIN.
+    LIN_ERRORS = {0x02: 0x08, 0x03: 0x04, 0x04: 0x01, 0x08: 0x02}
+
     def __init__(self, writer: PcapngWriter):
         self.writer = writer
         self.interfaces: dict[tuple[str, int], int] = {}
@@ -568,6 +576,34 @@ class NativeEncoder:
             if data[8] == 0x03:
                 self.write_can_error(operation, self.CAN_ERR_BUSOFF, b"")
                 return True
+        return False
+
+    def write_lin(self, operation: Operation, message_type: int, checksum_type: int = 0, frame_id: int = 0,
+                  errors: int = 0, payload: bytes = b""):
+        """LIN frame or event: format revision, reserved, payload length / message type / checksum type, protected ID
+        (without parity), checksum (0: not carried by LS-BUS), errors, payload."""
+        self.write(operation, self.LINKTYPE_LIN,
+                   struct.pack("<B3xBBBB", self.LIN_FORMAT_REVISION,
+                               (len(payload) << 4) | (message_type << 2) | checksum_type, frame_id & 0x3F, 0, errors) +
+                   payload)
+
+    def encode_lin(self, operation: Operation) -> bool:
+        data = operation.data
+        if operation.opcode == 0x10 and len(data) >= 12 and data[8] == 0x02:        # response; the header is text
+            payload = self.payload(operation, 11, 1)
+            if payload is None or len(payload) > 8:
+                return False
+            checksum_type = data[10] if data[10] in (0x01, 0x02) else 0
+            self.write_lin(operation, self.LIN_FRAME, checksum_type, data[9], payload=payload)
+            return True
+
+        if operation.opcode == 0x30 and len(data) >= 10 and data[9] in self.LIN_ERRORS:
+            self.write_lin(operation, self.LIN_FRAME, frame_id=data[8], errors=self.LIN_ERRORS[data[9]])
+            return True
+
+        if operation.opcode in (0x41, 0x50):
+            self.write_lin(operation, self.LIN_EVENT, payload=struct.pack(">I", self.LIN_EVENT_WAKEUP))
+            return True
         return False
 
     def encode(self, operation: Operation):

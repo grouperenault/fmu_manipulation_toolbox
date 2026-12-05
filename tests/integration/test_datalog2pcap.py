@@ -357,6 +357,30 @@ def test_native_can_inconsistent_length_is_text(area_dir):
     assert link_type == 252 and _info(packet) == "CAN Transmit (0x0010)"
 
 
+def _lin(payload_type_checksum: int, frame_id: int, errors: int, payload: bytes = b"") -> bytes:
+    return bytes([1, 0, 0, 0, payload_type_checksum, frame_id, 0, errors]) + payload
+
+
+def test_native_lin(area_dir):
+    def transmit(part, frame_id, checksum, data):
+        return struct.pack("<IIBBBB", 0x10, 12 + len(data), part, frame_id, checksum, len(data)) + data
+
+    def bus_error(frame_id, code):
+        return struct.pack("<IIBB", 0x30, 10, frame_id, code)
+
+    capture = _native("lin", transmit(0x01, 0x10, 0x02, b"") + transmit(0x02, 0x10, 0x02, b"\xAA\xBB") +
+                      transmit(0x02, 0x20, 0x01, b"\x01") + bus_error(0x10, 0x02) + bus_error(0x11, 0x03) +
+                      bus_error(0x12, 0x04) + bus_error(0x13, 0x08) + bus_error(0x14, 0x01) +
+                      struct.pack("<II", 0x41, 8) + struct.pack("<II", 0x50, 8))
+    packets = _native_packets(capture)
+    assert packets[0][0] == 252 and _info(packets[0][1]) == "LIN Transmit (0x0010)"       # header
+    assert packets[1:7] == [(212, _lin(0x22, 0x10, 0, b"\xAA\xBB"), None), (212, _lin(0x11, 0x20, 0, b"\x01"), None),
+                            (212, _lin(0, 0x10, 0x08), None), (212, _lin(0, 0x11, 0x04), None),
+                            (212, _lin(0, 0x12, 0x01), None), (212, _lin(0, 0x13, 0x02), None)]
+    assert packets[7][0] == 252 and _info(packets[7][1]) == "LIN Bus Error (0x0030)"      # bit error
+    assert packets[8:] == [(212, _lin(0x4C, 0, 0, b"\xB0\xB0\x00\x04"), None)] * 2
+
+
 def test_can_option_is_removed(area_dir):
     sys.argv = ["datalog2pcap", "-can", "datalog.csv"]
     with pytest.raises(SystemExit):
