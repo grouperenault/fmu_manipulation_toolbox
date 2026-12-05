@@ -54,7 +54,8 @@ fmi2Status  fmi2SetDebugLogging(fmi2Component c,
     (void)nCategories; /* unused parameter */
     (void)categories; /* unused parameter */
 
-    container->logger.debug = loggingOn;
+    if (!container_set_debug_logging(container, loggingOn != fmi2False))
+        return fmi2Warning;
 
     return fmi2OK;
 }

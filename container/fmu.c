@@ -9,6 +9,7 @@
 #include "logger.h"
 #include "path.h"
 #include "profile.h"
+#include "trace.h"
 
 //#define DEBUG
 
@@ -641,6 +642,10 @@ static int fmu_map_functions(fmu_t *fmu, fmu_version_t fmi_version, fmu_kind_t k
 #undef ME_MAP
     }
 
+    /* the logger is initialized before the FMUs are loaded */
+    if ((status == 0) && fmu->container->logger.debug)
+        trace_hook(fmu);
+
     return status;
 }
 
@@ -739,6 +744,7 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
 void fmu_unload(fmu_t *fmu) {
     const logger_t *logger = &fmu->container->logger;
     LOGGER_DEBUG("Unloading FMU '%s'.", fmu->name);
+    trace_unhook(fmu);
     /* and finally unload the library */
     if (library_unload(fmu->library)) {
         LOGGER_ERROR("Cannot unload the library of FMU '%s'.", fmu->name);
@@ -1548,6 +1554,27 @@ fmu_status_t fmuTerminate(const fmu_t *fmu) {
         if (status3 == fmi3OK)
             status = FMU_STATUS_OK;
     } 
+    return status;
+}
+
+
+/* Debug mode of the FMU, all categories: nothing to do if it is not instantiated or does not export the function. */
+fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on) {
+    fmu_status_t status = FMU_STATUS_OK;
+
+    if (!fmu->component)
+        return status;
+    if (fmu->fmi_version == 2) {
+        if (fmu->fmi_functions.version_2.fmi2SetDebugLogging &&
+            (fmu->fmi_functions.version_2.fmi2SetDebugLogging(fmu->component, on ? fmi2True : fmi2False, 0, NULL)
+             != fmi2OK))
+            status = FMU_STATUS_ERROR;
+    } else {
+        if (fmu->fmi_functions.version_3.fmi3SetDebugLogging &&
+            (fmu->fmi_functions.version_3.fmi3SetDebugLogging(fmu->component, on ? fmi3True : fmi3False, 0, NULL)
+             != fmi3OK))
+            status = FMU_STATUS_ERROR;
+    }
     return status;
 }
 

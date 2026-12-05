@@ -15,6 +15,13 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
   numerical compensation of the co-simulation signals, a *Resettable Subsystem* for `reset_ports`, the layout left
   to Simulink. The FMUs stay in place, designated relatively to the script. See
   [Simulink export](docs/user-guide/fmucontainer/container.md#simulink-export).
+- 🟢 **ADDED** runtime: **trace of the FMI calls** to the embedded FMUs in the debug mode of the container
+  (`loggingOn`, or `fmi*SetDebugLogging`): a message before each call (inputs) and one after it (status and outputs),
+  with the time of the container, the FMU and the values, sent to the logger of the importer with the new log category
+  `logFmiCalls` (declared in the `modelDescription.xml` of the containers). See
+  [Debug logging](docs/user-guide/fmucontainer/container.md#debug-logging).
+- 🔵 **CHANGED** runtime: `fmi2SetDebugLogging` / `fmi3SetDebugLogging` of a container are propagated to its embedded
+  FMUs (all categories); an FMU that refuses it gives a warning and the container returns `fmi*Warning`.
 - 🟠 **FIXED** runtime: a clock ticked by an embedded FMU of FMI-3 during the event iteration (in
   `fmi3UpdateDiscreteStates`, e.g. an FMU that relays a clock it receives) was lost when the FMU it is linked to came
   after it in the order of the container, or before it without another update of the discrete states: it now

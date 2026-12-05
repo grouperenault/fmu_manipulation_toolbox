@@ -9,6 +9,7 @@
 #include "logger.h"
 #include "fmu.h"
 #include "solver.h"
+#include "trace.h"
 
 // #define DEBUG
 
@@ -874,6 +875,34 @@ fmu_status_t container_exit_initialization_mode(container_t* container) {
 #endif
 
     return status;
+}
+
+
+/* fmi2SetDebugLogging / fmi3SetDebugLogging of the container: the debug mode, with the trace of the FMI calls, is
+   propagated to every embedded FMU, and the propagation is traced. Returns false if an FMU refused it (a warning is
+   logged for each one). */
+bool container_set_debug_logging(container_t *container, bool on) {
+    const logger_t *logger = &container->logger;
+    bool accepted = true;
+
+    if (on)
+        container->logger.debug = 1;
+    for (int i = 0; i < container->nb_fmu; i += 1) {
+        fmu_t *fmu = &container->fmu[i];
+        if (on)
+            trace_hook(fmu);
+        if (fmuSetDebugLogging(fmu, on) != FMU_STATUS_OK) {
+            LOGGER_WARNING("Container: FMU '%s' refused to %s its debug logging.", fmu->name,
+                           on ? "enable" : "disable");
+            accepted = false;
+        }
+        if (!on)
+            trace_unhook(fmu);
+    }
+    if (!on)
+        container->logger.debug = 0;
+
+    return accepted;
 }
 
 

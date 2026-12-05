@@ -32,6 +32,8 @@
               description="Info log messages." />
     <Category name="Error"
               description="Error log messages." />
+    <Category name="logFmiCalls"
+              description="Trace of the FMI calls to the embedded FMUs." />
   </LogCategories>
 
   <DefaultExperiment stepSize="0.001" startTime="0.0" stopTime="10.0"/>

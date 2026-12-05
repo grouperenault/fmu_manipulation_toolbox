@@ -413,6 +413,8 @@ typedef struct {
     fmu_version_t               fmi_version;
     void                        *component; /* fmi2Component or fmi3Instance */
 
+	/* Called with fmu->component only (except fmi*Instantiate, which sets it): in the debug mode, the wrappers of the
+	   FMI call trace find the FMU from this instance (trace.c), and fail on any other one. */
 	fmu_interface_t				fmi_functions;
 
 	fmu_io_t					fmu_io;
@@ -571,6 +573,7 @@ extern fmu_status_t fmuInstantiateModelExchange(fmu_t *fmu, fmi2String instanceN
 extern void fmuFreeInstance(const fmu_t *fmu);
 extern fmu_status_t fmuTerminate(const fmu_t *fmu);
 extern fmu_status_t fmuReset(const fmu_t *fmu);
+extern fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on);
 extern fmu_status_t fmuGetBooleanStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Boolean* value);
 extern fmu_status_t fmuGetRealStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Real* value);
 extern fmu_status_t fmuEnterEventMode(const fmu_t *fmu);

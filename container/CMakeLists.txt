@@ -36,6 +36,7 @@ set(CONTAINER_SOURCES
     profile.c   profile.h
     solver.c    solver.h
     thread.c    thread.h
+    trace.c     trace.h     # FMI call trace, enabled by the debug mode
 )
 
 # container_link_platform(<target>): system libraries of the runtime.
@@ -73,6 +74,7 @@ if(BUILD_TESTING)
         tests/test_threads_lifecycle.c
         tests/test_stub_xcp.c
         tests/test_xcp_container.c
+        tests/test_trace.c
     )
     target_link_libraries(container_tests PRIVATE fmutool_flags)
     target_include_directories(container_tests PRIVATE

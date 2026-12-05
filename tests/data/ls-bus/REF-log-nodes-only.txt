@@ -1,6 +1,5 @@
 Loading the container model.
 FMUContainer version 'V2.1a1-83-gd73e9fc'.
-Solver configuration.
 Reading 'container.txt'.
 Container uses the parallel mode with one thread.
 Step size of the container: 1.000000e-01s.

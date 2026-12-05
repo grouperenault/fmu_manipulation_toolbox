@@ -23,11 +23,12 @@ void logger_init(logger_t *logger, fmu_version_t version, logger_function_t call
 }
 
 
-static void logger_log(const logger_t *logger, int level, const char *message) {
-	const char* category = "Error";
-	if (level == LOGGER_LEVEL_DEBUG)
-		category = "Info";
-	
+static const char *logger_category(int level) {
+    return (level == LOGGER_LEVEL_DEBUG) ? "Info" : "Error";
+}
+
+
+static void logger_log(const logger_t *logger, int level, const char *category, const char *message) {
     switch(logger->version) {
     case FMU_2:
         if (logger->callback.logger_fmi2)
@@ -56,10 +57,27 @@ void logger_message(const logger_t *logger, int level, const char *message, ...)
 
         vsnprintf(buffer, sizeof(buffer), message, ap);
         va_end(ap);
-        logger_log(logger, level, buffer);
+        logger_log(logger, level, logger_category(level), buffer);
     }
 
     return;
+}
+
+
+void logger_trace(const logger_t *logger, const char *message) {
+    if (logger && logger->debug)
+        logger_log(logger, LOGGER_LEVEL_DEBUG, LOGGER_CATEGORY_TRACE, message);
+
+    return;
+}
+
+
+/* Category of a message relayed from an embedded FMU: the trace of a nested container keeps its category, the other
+   categories are not declared by the container. */
+static const char *logger_relayed_category(int level, const char *category) {
+    if (category && (strcmp(category, LOGGER_CATEGORY_TRACE) == 0))
+        return LOGGER_CATEGORY_TRACE;
+    return logger_category(level);
 }
 
 
@@ -69,7 +87,6 @@ void logger_message(const logger_t *logger, int level, const char *message, ...)
 void logger_embedded_fmu2(void *fmu, fmi2String instanceName, fmi2Status status,
                           fmi2String category, fmi2String message, ...) {
     (void)instanceName; /* unused parameter */
-    (void)category; /* unused parameter */
     const logger_t *logger = &((fmu_t *)fmu)->container->logger;
 
     if ((status != 0) || (logger->debug)) {
@@ -80,21 +97,20 @@ void logger_embedded_fmu2(void *fmu, fmi2String instanceName, fmi2Status status,
         vsnprintf(buffer+strlen(buffer), sizeof(buffer)-strlen(buffer), message, ap);
         va_end(ap);
 
-        logger_log(logger, status, buffer);
+        logger_log(logger, status, logger_relayed_category(status, category), buffer);
     }
     return;
 }
 
 
 void logger_embedded_fmu3(void * fmu, fmi3Status status, fmi3String category, fmi3String message) {
-    (void)category; /* unused parameter */
     const logger_t *logger = &((fmu_t *)fmu)->container->logger;
 
     if ((status != 0) || (logger->debug)) {
         char buffer[4096];
         snprintf(buffer, sizeof(buffer), "%s: %s", ((fmu_t *)fmu)->name, message);
 
-        logger_log(logger, status, buffer);
+        logger_log(logger, status, logger_relayed_category(status, category), buffer);
     }
     return;
 }

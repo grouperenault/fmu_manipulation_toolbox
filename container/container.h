@@ -255,6 +255,7 @@ extern fmu_status_t container_enter_configuration_mode(container_t* container);
 extern fmu_status_t container_exit_configuration_mode(container_t* container);
 extern fmu_status_t container_enter_initialization_mode(container_t* container);
 extern fmu_status_t container_exit_initialization_mode(container_t* container);
+extern bool container_set_debug_logging(container_t *container, bool on);
 extern fmu_status_t container_terminate(container_t* container);
 extern fmu_status_t container_reset(container_t* container);
 extern fmu_status_t container_enter_event_mode(container_t *container);
