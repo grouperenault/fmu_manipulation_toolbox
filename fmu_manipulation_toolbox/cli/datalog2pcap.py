@@ -727,7 +727,6 @@ class DatalogConverter:
 
 def datalog2pcap():
     logger.info(f"datalog2pcap version {version}.")
-    logger.warning("datalog2pcap is still experimental.")
 
     parser = argparse.ArgumentParser(prog="datalog2pcap",
                                      description="Convert the LS-BUS datalog of a container to a PCAPNG file.",
