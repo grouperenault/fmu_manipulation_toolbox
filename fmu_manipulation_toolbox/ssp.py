@@ -1036,7 +1036,7 @@ class SSPWriter:
             step_size = node.step_size or container.default_step_size()
         except Exception:  # noqa: BLE001 - the step size does not change the interface
             step_size = 1.0
-        container.make_fmu_xml(directory / "modelDescription.xml", step_size, False, False, layout)
+        container.make_fmu_xml(directory / "modelDescription.xml", step_size, False, node.ts_multiplier, layout)
         interface = tmp / f"{Path(node.name).stem}.fmu"
         with zipfile.ZipFile(interface, "w") as fmu:
             fmu.write(directory / "modelDescription.xml", "modelDescription.xml")
