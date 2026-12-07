@@ -33,6 +33,8 @@ class _StartValueDelegate(QStyledItemDelegate):
     ROLE_CAUSALITY = Qt.ItemDataRole.UserRole + 101
     ROLE_INVALID = Qt.ItemDataRole.UserRole + 102
     ROLE_AGGREGATE = Qt.ItemDataRole.UserRole + 103
+    # Name under which the port is exposed (check box column): kept while the box is unchecked then checked.
+    ROLE_EXPOSED_NAME = Qt.ItemDataRole.UserRole + 104
 
     def displayText(self, value, locale):
         if value:
@@ -229,16 +231,22 @@ class FMUDetailWidget(QWidget):
         self._current_node.user_exposed_outputs.clear()
         for row in range(self._out_model.rowCount()):
             port_name = self._out_model.item(row, 0).text()
-            check_item = self._out_model.item(row, 1)
-            exposed = check_item.checkState() == Qt.CheckState.Checked
-            self._current_node.user_exposed_outputs[port_name] = exposed
+            self._current_node.user_exposed_outputs[port_name] = self._exposed_name(port_name,
+                                                                                     self._out_model.item(row, 1))
 
         self._current_node.user_exposed_inputs.clear()
         for row in range(self._in_model.rowCount()):
             port_name = self._in_model.item(row, 0).text()
-            check_item = self._in_model.item(row, 1)
-            exposed = check_item.checkState() == Qt.CheckState.Checked
-            self._current_node.user_exposed_inputs[port_name] = exposed
+            self._current_node.user_exposed_inputs[port_name] = self._exposed_name(port_name,
+                                                                                    self._in_model.item(row, 1))
+
+    @staticmethod
+    def _exposed_name(port_name: str, check_item) -> str | None:
+        """Name under which the port of a row is exposed: the name it was loaded with (from an assembly) or its
+        port name, None when its box is unchecked."""
+        if check_item.checkState() != Qt.CheckState.Checked:
+            return None
+        return check_item.data(_StartValueDelegate.ROLE_EXPOSED_NAME) or port_name
 
     def set_node(self, node):
         """Persist edits on the previous node, then populate with *node*."""
@@ -326,8 +334,9 @@ class FMUDetailWidget(QWidget):
             check_item = QStandardItem("")
             check_item.setEditable(False)
             check_item.setCheckable(True)
-            exposed = node.user_exposed_inputs.get(port_name, False)
+            exposed = node.user_exposed_inputs.get(port_name)
             check_item.setCheckState(Qt.CheckState.Checked if exposed else Qt.CheckState.Unchecked)
+            check_item.setData(exposed, _StartValueDelegate.ROLE_EXPOSED_NAME)
             check_item.setData(causality, _StartValueDelegate.ROLE_CAUSALITY)
             if is_aggregate:
                 check_item.setData(True, _StartValueDelegate.ROLE_AGGREGATE)
@@ -347,6 +356,7 @@ class FMUDetailWidget(QWidget):
                 check_item.setCheckable(True)
                 check_item.setCheckState(Qt.CheckState.Checked)
                 check_item.setData(True, _StartValueDelegate.ROLE_INVALID)
+                check_item.setData(exposed, _StartValueDelegate.ROLE_EXPOSED_NAME)
 
                 self._in_model.appendRow([name_item, check_item])
 
@@ -366,8 +376,9 @@ class FMUDetailWidget(QWidget):
             check_item = QStandardItem("")
             check_item.setEditable(False)
             check_item.setCheckable(True)
-            exposed = node.user_exposed_outputs.get(port_name, False)
+            exposed = node.user_exposed_outputs.get(port_name)
             check_item.setCheckState(Qt.CheckState.Checked if exposed else Qt.CheckState.Unchecked)
+            check_item.setData(exposed, _StartValueDelegate.ROLE_EXPOSED_NAME)
             check_item.setData(causality, _StartValueDelegate.ROLE_CAUSALITY)
             if is_aggregate:
                 check_item.setData(True, _StartValueDelegate.ROLE_AGGREGATE)
@@ -387,6 +398,7 @@ class FMUDetailWidget(QWidget):
                 check_item.setCheckable(True)
                 check_item.setCheckState(Qt.CheckState.Checked)
                 check_item.setData(True, _StartValueDelegate.ROLE_INVALID)
+                check_item.setData(exposed, _StartValueDelegate.ROLE_EXPOSED_NAME)
 
                 self._out_model.appendRow([name_item, check_item])
 

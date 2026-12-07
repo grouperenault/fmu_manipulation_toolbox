@@ -109,7 +109,7 @@ def test_inputs_fed_elsewhere_are_errors(window, ball):
 def test_exposed_input_is_fed(window, ball):
     scene = window._graph.scene
     position, velocity = scene.add_node(ball / "bb_position.fmu"), scene.add_node(ball / "bb_velocity.fmu")
-    position.user_exposed_inputs["velocity"] = True
+    position.user_exposed_inputs["velocity"] = "velocity"
     wire = scene.add_wire(velocity, position)
     side_a, side_b = wire_sides(wire)
     assert side_b.fed == {"velocity"}

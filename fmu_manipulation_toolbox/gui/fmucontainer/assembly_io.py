@@ -157,7 +157,7 @@ class AssemblyIOMixin:
                     for sub_output in sub_output_ports_list:
                         if output[1] == sub_output[2]:
                             output[0] = sub_output[0]
-                            output[1] = sub_output[2]
+                            output[1] = sub_output[1]
                             logger.debug(f"Output port modified: {output}.")
                             break
 
@@ -378,14 +378,14 @@ class AssemblyIOMixin:
                 logger.warning(f"Cannot apply a start value: node '{fmu_name}' not found.")
 
         # Apply exposed output ports to scene nodes
-        for fmu_name, port_name, _exposed_name in output_ports_list:
+        for fmu_name, port_name, exposed_name in output_ports_list:
             node = nodes_by_name.get(fmu_name)
             if node:
-                node.user_exposed_outputs[port_name] = True
-                logger.debug(f"Exposed output '{fmu_name}/{port_name}'.")
+                node.user_exposed_outputs[port_name] = exposed_name or port_name
+                logger.debug(f"Exposed output '{fmu_name}/{port_name}' as '{exposed_name}'.")
 
         # Apply exposed input ports to scene nodes
-        for _exposed_name, fmu_name, port_name in input_ports_list:
+        for exposed_name, fmu_name, port_name in input_ports_list:
             if port_name == ConfigurationNode.RESET_RUNTIME_PORT_NAME:
                 # Exposed reset of an FMU or a sub-container: checked in the detail panel of the ConfigurationNode
                 if configuration_node is not None:
@@ -394,8 +394,8 @@ class AssemblyIOMixin:
                 continue
             node = nodes_by_name.get(fmu_name)
             if node:
-                node.user_exposed_inputs[port_name] = True
-                logger.debug(f"Exposed input '{fmu_name}/{port_name}'.")
+                node.user_exposed_inputs[port_name] = exposed_name or port_name
+                logger.debug(f"Exposed input '{fmu_name}/{port_name}' as '{exposed_name}'.")
 
         # Reset the detail panels so that the next sync_to_node/sync_to_wire
         # does not overwrite the just-loaded data with stale empty table content.
@@ -581,13 +581,13 @@ class AssemblyIOMixin:
                 # Apply user-exposed output ports
                 for port_name, exposed in node.user_exposed_outputs.items():
                     if exposed:
-                        logger.debug(f"Output '{node.name}/{port_name}' exposed.")
-                        parent_assembly_node.add_output(reference, port_name, port_name)
+                        logger.debug(f"Output '{node.name}/{port_name}' exposed as '{exposed}'.")
+                        parent_assembly_node.add_output(reference, port_name, exposed)
                 # Apply user-exposed input ports
                 for port_name, exposed in node.user_exposed_inputs.items():
                     if exposed:
-                        logger.debug(f"Input '{node.name}/{port_name}' exposed.")
-                        parent_assembly_node.add_input(port_name, reference, port_name)
+                        logger.debug(f"Input '{node.name}/{port_name}' exposed as '{exposed}'.")
+                        parent_assembly_node.add_input(exposed, reference, port_name)
                 if parent_assembly_node.reset_ports and _reset_exposed(node.name):
                     parent_assembly_node.add_input(ConfigurationNode.reset_input_name(node.name), reference,
                                                    ConfigurationNode.RESET_RUNTIME_PORT_NAME)

@@ -54,7 +54,7 @@ def _two_balls(window, ball):
         wire.mappings = [(source.name, "velocity", target.name, "velocity")]
         _refresh_details(window)
     position_1.user_start_values["position1"] = "2"
-    position_1.user_exposed_outputs["position1"] = True
+    position_1.user_exposed_outputs["position1"] = "position1"
     _refresh_details(window)
     return position, velocity, position_1, velocity_1
 

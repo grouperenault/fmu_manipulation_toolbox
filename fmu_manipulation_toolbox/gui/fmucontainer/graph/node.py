@@ -75,8 +75,9 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
         self.fmu_port_details: dict[str, dict[str, str]] = {}
         self.fmu_start_values: dict[str, str] = {}
         self.user_start_values: dict[str, str] = {}
-        self.user_exposed_outputs: dict[str, bool] = {}
-        self.user_exposed_inputs: dict[str, bool] = {}
+        # Exposed ports: the name under which the container exposes each port, None when it is not exposed.
+        self.user_exposed_outputs: dict[str, str | None] = {}
+        self.user_exposed_inputs: dict[str, str | None] = {}
         self.fmu_step_size: str | None = None
         # Whether the FMU can handle a variable communication step size (Co-Simulation takes precedence).
         self.fmu_variable_step_size: bool = False
@@ -560,8 +561,9 @@ class ConfigurationNode(NodeItem):
         self.fmu_port_details: dict[str, dict[str, str]] = {}
         self.fmu_start_values: dict[str, str] = {}
         self.user_start_values: dict[str, str] = {}
-        self.user_exposed_outputs: dict[str, bool] = {}
-        self.user_exposed_inputs: dict[str, bool] = {}
+        # Exposed ports: the name under which the container exposes each port, None when it is not exposed.
+        self.user_exposed_outputs: dict[str, str | None] = {}
+        self.user_exposed_inputs: dict[str, str | None] = {}
         self.fmu_step_size: str | None = None
         self.fmu_generator: str = ""
         self.fmu_fmi_version: int | None = None
