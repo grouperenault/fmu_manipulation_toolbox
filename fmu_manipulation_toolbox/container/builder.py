@@ -642,7 +642,7 @@ class FMUContainer:
                     logger.debug(f"Auto local: port {cport.label} is not exposed: clocks and clocked variables cannot "
                                  f"be exposed.")
                 elif auto_local:
-                    local_portname = self._auto_prefixed_name(cport)
+                    local_portname = cport.fmu.id + "." + cport.port.name
                     logger.info(f"Auto local: port {cport.label} exposed as '{local_portname}'.")
                 if local_portname:
                     self.add_output(cport.fmu.name, cport.port.name, local_portname)
@@ -652,7 +652,7 @@ class FMUContainer:
         for cport in all_cports:
             if cport not in self.rules:
                 if auto_parameter and cport.port.causality == 'parameter':
-                    parameter_name = self._auto_prefixed_name(cport)
+                    parameter_name = cport.fmu.id + "." + cport.port.name
                     logger.info(f"Auto parameter: port {cport.label} exposed as '{parameter_name}'.")
                     self.add_input(parameter_name, cport.fmu.name, cport.port.name)
                     auto_wired.add_parameter(parameter_name, cport.fmu.name, cport.port.name)
@@ -679,19 +679,12 @@ class FMUContainer:
         return auto_wired
 
     def _auto_name(self, cport: ContainerPort) -> str:
-        """Name under which `auto_input` / `auto_output` expose `cport`: its port name, or `<FMU>.<port>` when the
+        """Name under which `auto_input` / `auto_output` expose `cport`: its port name, or `<id>.<port>` when the
         port name is already exposed, as an input or as an output (the instances of an FMU share its port names,
         and the variables of the container need distinct names)."""
         if cport.port.name in self.inputs or cport.port.name in self.outputs:
-            return self._auto_prefixed_name(cport)
+            return f"{cport.fmu.id}.{cport.port.name}"
         return cport.port.name
-
-    @staticmethod
-    def _auto_prefixed_name(cport: ContainerPort) -> str:
-        """`<FMU>.<port>`: the name of the FMU (or of the instance) without `.fmu`, its case kept, as written in the
-        assembly (`BrakeRear.Disc.MaxTemperature`). Used by the automatic rules; the variables of the container
-        itself (`container.<id>.*`) keep the lowercase `id`."""
-        return f"{Path(cport.fmu.name).stem}.{cport.port.name}"
 
     def default_step_size(self) -> float:
         """Compute the default step size from embedded FMUs.

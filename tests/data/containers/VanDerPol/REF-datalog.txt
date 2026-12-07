@@ -2,11 +2,11 @@
 VanDerPol-Container-datalog.csv
 # real64: <VR> <NAME>
 5
-2 VanDerPol.mu
+2 vanderpol.mu
 3 x0
-4 VanDerPol.der(x0)
+4 vanderpol.der(x0)
 5 x1
-6 VanDerPol.der(x1)
+6 vanderpol.der(x1)
 # real32: <VR> <NAME>
 0
 # integer8: <VR> <NAME>
