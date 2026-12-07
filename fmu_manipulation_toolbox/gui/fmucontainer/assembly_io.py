@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fmu_manipulation_toolbox.assembly import Assembly, AssemblyError, AssemblyNode
+from fmu_manipulation_toolbox.assembly import Assembly, AssemblyError, AssemblyNode, Port
 from fmu_manipulation_toolbox.container import FMUContainerError
 from fmu_manipulation_toolbox.split import FMUSplitter
 
@@ -73,6 +73,11 @@ class AssemblyIOMixin:
         def scene_name(name: str) -> str:
             """Name of the node of the FMU `name` of this level; sub-container names are kept."""
             return scene_names.get(name, name)
+
+        for direction, ports in (("input", assembly_node.input_ports), ("output", assembly_node.output_ports)):
+            for port, exposed_name in ports.items():
+                if port.fmu_name in nodes:
+                    nodes[port.fmu_name].container_port_names[(direction, port.port_name)] = exposed_name
 
         # Add Container in tree View
         container_name = assembly_node.name
@@ -483,11 +488,17 @@ class AssemblyIOMixin:
 
     @staticmethod
     def _apply_links_on_assembly_node(assembly_node: AssemblyNode,
-                                      links_list: list[tuple]) -> list[tuple]:
-        """Distribute links into the correct assembly nodes recursively."""
+                                      links_list: list[tuple],
+                                      loaded_names: dict[tuple[str, Port], str] | None = None) -> list[tuple]:
+        """Distribute links into the correct assembly nodes recursively.
+
+        `loaded_names` gives, by ("input" | "output", port of an FMU), the name under which its container exposed the
+        port in the loaded assembly: a link that crosses the container is routed through that name.
+        """
+        loaded_names = loaded_names or {}
         for sub_assembly_node in assembly_node.children.values():
             links_list = AssemblyIOMixin._apply_links_on_assembly_node(
-                sub_assembly_node, links_list)
+                sub_assembly_node, links_list, loaded_names)
 
         logger.debug(f"{len(links_list)} link(s) applied.")
         logger.debug(f"Assembly node '{assembly_node.name}'.")
@@ -506,15 +517,19 @@ class AssemblyIOMixin:
                 assembly_node.add_link(link[0], link[1], link[2], link[3])
             elif from_is_local and not to_is_local:
                 # Source is local, destination is outside → expose as output
-                assembly_node.add_output(link[0], link[1], link[1])
-                remaining_links_list.append((assembly_node.name, link[1], link[2], link[3]))
+                output_name = AssemblyIOMixin._routed_name(assembly_node, assembly_node.output_ports, link[0], link[1],
+                                                           loaded_names.get(("output", Port(link[0], link[1]))))
+                assembly_node.add_output(link[0], link[1], output_name)
+                remaining_links_list.append((assembly_node.name, output_name, link[2], link[3]))
             elif not from_is_local and to_is_local:
                 # Source is outside, destination is local → expose as input. The reset inputs of the FMUs
                 # share one port name: the input is named after the FMU.
                 if link[3] == ConfigurationNode.RESET_RUNTIME_PORT_NAME:
                     input_name = ConfigurationNode.reset_input_name(link[2])
                 else:
-                    input_name = link[3]
+                    loaded_name = loaded_names.get(("input", Port(link[2], link[3])))
+                    input_name = AssemblyIOMixin._routed_name(assembly_node, assembly_node.input_ports, link[2],
+                                                              link[3], loaded_name)
                 assembly_node.add_input(input_name, link[2], link[3])
                 remaining_links_list.append((link[0], link[1], assembly_node.name, input_name))
             else:
@@ -522,6 +537,26 @@ class AssemblyIOMixin:
                 remaining_links_list.append(link)
 
         return remaining_links_list
+
+    @staticmethod
+    def _routed_name(assembly_node: AssemblyNode, exposed: dict[Port, str], fmu_name: str, port_name: str,
+                     loaded_name: str | None = None) -> str:
+        """Name under which *assembly_node* exposes the port of a link that crosses it: the name it already exposes
+        the port under (`exposed`: its inputs or its outputs), otherwise the name of the loaded assembly
+        (`loaded_name`) or the name of the port when no input or output of the node has it yet, otherwise
+        `<FMU>.<port>` (lowercase FMU name, as the `auto_*` rules), made unique."""
+        name = exposed.get(Port(fmu_name, port_name))
+        if name:
+            return name
+        used = set(assembly_node.input_ports.values()) | set(assembly_node.output_ports.values())
+        for name in (loaded_name, port_name):
+            if name and name not in used:
+                return name
+        name = f"{Path(fmu_name).stem.lower()}.{port_name}"
+        candidate, index = name, 1
+        while candidate in used:
+            candidate, index = f"{name}-{index}", index + 1
+        return candidate
 
     def create_assembly(self) -> Assembly | None:
         """Build an Assembly object from the current scene and tree state."""
@@ -678,8 +713,11 @@ class AssemblyIOMixin:
             # First propagate user-exposed outputs/inputs up through nested containers
             self._propagate_exposed_outputs(assembly.root)
             self._propagate_exposed_inputs(assembly.root)
-            # Then distribute links into the correct assembly nodes
-            self._apply_links_on_assembly_node(assembly.root, links_list)
+            # Then distribute links into the correct assembly nodes, through the names of the loaded assembly
+            loaded_names = {(direction, Port(path_by_name[node.name], port)): name
+                            for node in self._graph.scene.fmu_nodes()
+                            for (direction, port), name in node.container_port_names.items()}
+            self._apply_links_on_assembly_node(assembly.root, links_list, loaded_names)
             # Hints for an SSP export (not written in JSON, not used by the build): positions and architecture wires
             self._add_geometry_and_wires(assembly.root, path_by_name)
 

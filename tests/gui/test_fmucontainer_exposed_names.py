@@ -133,3 +133,72 @@ def test_a_checked_box_keeps_the_loaded_name(window, ball_dir):
 
     assert front.user_exposed_outputs["position1"] == "front.position"
     assert front.user_exposed_inputs["velocity"] == "front.velocity"
+
+
+def _scheduled_shape(directory: Path) -> Path:
+    """The shape of `scheduled.json` of the capsule 29 of fmu_manipulation_demo: a root FMU feeding a sub-container
+    of two instances of one FMU through inputs named after the instance, its outputs exposed up to the root, and
+    the `ts_multiplier` of the sub-container driven from the root."""
+    return _write(directory / "scheduled.json", {
+        "name": "root.fmu", "step_size": 0.01, "auto_link": False, "auto_input": False, "auto_output": False,
+        "fmu": ["bb_velocity.fmu"],
+        "container": [{
+            "name": "thermal.fmu", "step_size": 0.001, "ts_multiplier": True,
+            "auto_link": False, "auto_input": False, "auto_output": False,
+            "fmu": ["front.fmu", "rear.fmu"],
+            "path": {"front.fmu": "bb_position.fmu", "rear.fmu": "bb_position.fmu"},
+            "input": [["front.velocity", "front.fmu", "velocity"], ["rear.velocity", "rear.fmu", "velocity"]],
+            "output": [["front.fmu", "position1", "front.position"], ["rear.fmu", "position1", "rear.position"]],
+        }],
+        "link": [["bb_velocity.fmu", "velocity", "thermal.fmu", "front.velocity"],
+                 ["bb_velocity.fmu", "velocity", "thermal.fmu", "rear.velocity"],
+                 ["bb_velocity.fmu", "velocity", "thermal.fmu", "container.ts_multiplier"]],
+        "output": [["thermal.fmu", "front.position", "front.position"],
+                   ["thermal.fmu", "rear.position", "rear.position"]],
+    })
+
+
+def test_the_links_through_a_sub_container_keep_its_input_names(window, ball_dir):
+    written = _gui_round_trip(window, _scheduled_shape(ball_dir))
+
+    assert _ports(written) == _ports(Assembly(ball_dir / "scheduled.json").json_encode())
+
+
+def test_an_assembly_with_a_sub_container_is_saved_as_fmu_and_as_ssp(window, ball_dir, tmp_path):
+    window.import_assembly_file(str(_scheduled_shape(ball_dir)))
+
+    window.save_as_fmu(tmp_path / "scheduled.fmu")
+    window.save_as_ssp(tmp_path / "scheduled.ssp")
+
+    assert (tmp_path / "scheduled.fmu").is_file()
+    read = Assembly(tmp_path / "scheduled.ssp", fmu_directory=tmp_path)
+    assert read.root.children["thermal.fmu"].ts_multiplier
+    assert _ports(read.json_encode()) == _ports(Assembly(ball_dir / "scheduled.json").json_encode())
+
+
+def test_a_new_link_through_a_sub_container_gets_a_free_name(window, ball_dir):
+    """Without a name from a loaded assembly, the port is exposed under its name, then `<fmu>.<port>` (lowercase)
+    when the name is taken."""
+    _write(ball_dir / "routed.json", {
+        "name": "root.fmu", "auto_link": False, "auto_input": False, "auto_output": False,
+        "fmu": ["bb_velocity.fmu"],
+        "container": [{"name": "inner.fmu", "auto_link": False, "auto_input": False, "auto_output": False,
+                       "fmu": ["Front.fmu", "Rear.fmu"],
+                       "path": {"Front.fmu": "bb_position.fmu", "Rear.fmu": "bb_position.fmu"}}],
+    })
+    window.import_assembly_file(str(ball_dir / "routed.json"))
+    scene = window._graph.scene
+    nodes = {node.name: node for node in scene.fmu_nodes()}
+    for target in ("Front.fmu", "Rear.fmu"):
+        wire = scene.add_wire(nodes["bb_velocity.fmu"], nodes[target])
+        wire.mappings = [("bb_velocity.fmu", "velocity", target, "velocity")]
+        if window._tree.wire_detail._wire is not None:  # otherwise its stale content is written back on export
+            window._tree.wire_detail._load_from_wire()
+
+    written = window.create_assembly().json_encode()
+
+    inputs = {_base(fmu): name for name, fmu, _ in written["container"][0]["input"]}
+    assert sorted(inputs.values()) in (["front.velocity", "velocity"], ["rear.velocity", "velocity"])
+    for fmu, name in inputs.items():
+        assert name in ("velocity", f"{fmu[:-4].lower()}.velocity")
+    assert sorted(link[3] for link in written["link"]) == sorted(inputs.values())

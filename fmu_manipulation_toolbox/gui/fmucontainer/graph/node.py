@@ -78,6 +78,9 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
         # Exposed ports: the name under which the container exposes each port, None when it is not exposed.
         self.user_exposed_outputs: dict[str, str | None] = {}
         self.user_exposed_inputs: dict[str, str | None] = {}
+        # Names under which the container holding the node exposes its ports in the loaded assembly, by
+        # ("input" | "output", port): reused by the routing of the links that cross the container.
+        self.container_port_names: dict[tuple[str, str], str] = {}
         self.fmu_step_size: str | None = None
         # Whether the FMU can handle a variable communication step size (Co-Simulation takes precedence).
         self.fmu_variable_step_size: bool = False
