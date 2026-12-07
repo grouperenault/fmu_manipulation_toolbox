@@ -36,13 +36,13 @@ written as SSP, and that `auto_output` / `auto_input` name the ports of an insta
 
 1. **A**: `Assembly.write_ssp()` writes an assembly whose sub-containers have `ts_multiplier`, and the file read back
    gives the same container (same `ts_multiplier`, same links to `container.ts_multiplier`).
-2. **B**: the name given by `auto_output` / `auto_input` to a port of an instance keeps the case of the instance
-   name (`BrakeRear.Disc.MaxTemperature`).
+2. **B**: dropped (D1 revised): the names built by the automatic rules keep the lowercase id of the FMU
+   (`brakerear.Disc.MaxTemperature`); the documentation says so.
 3. **C**: an assembly loaded in the Container Builder (JSON or SSP) and saved again gives the same exposed names as
    the CLI (`json_encode` equal on `input` / `output` / `link`); **Save** as FMU and as SSP of `scheduled.json`
    (capsule 29) and of `brakes.json` (capsule 28) succeed.
 4. Nothing changes for the assemblies whose exposed names are the port names (the common case), nor for the
-   variables named after `fmu.id` other than the ones decided in D1.
+   variables named after `fmu.id`.
 
 ---
 
@@ -50,22 +50,18 @@ written as SSP, and that `auto_output` / `auto_input` name the ports of an insta
 
 Taken on 7 December 2026 (user):
 
-- **D1 — Scope of the case change (B)**: the names built as `<FMU>.<port>` by the automatic rules keep the case of
-  the instance name (`Path(cport.fmu.name).stem`): `_auto_name()` (`auto_input` / `auto_output` on a name already
-  exposed) **and** `auto_local` / `auto_parameter` (`BrakeRear.Disc.MaxTemperature`, `Vehicle.mass`). `fmu.id` stays
-  in lowercase, and so do the names that are not chosen by an automatic rule: `container.<id>.reset`,
-  `container.<id>.rt_ratio`, the profiling `container.<id>.*`, the link names, the scheduled clocks, XCP. Accepted:
-  the variables exposed by `auto_local` / `auto_parameter` of a container rebuilt with the fix are renamed when the
-  FMU name has capitals (start values and scripts of the users).
-- **D2 — Compatibility of B**: accepted as a fix, no compatibility option; a **CHANGED** entry in `CHANGELOG.md`
-  that lists the renamed variables (`auto_input`, `auto_output`, `auto_local`, `auto_parameter`) and how to keep the
-  old name (an explicit `input` / `output` rule).
+- **D1 — Scope of the case change (B)**: first, the names built as `<FMU>.<port>` by the automatic rules were to
+  keep the case of the FMU name (`_auto_name()`, `auto_local`, `auto_parameter`; commit `9884cef5`, step 2).
+  **Revised on 7 December 2026 (user)**: keeping the case of the FMU file name is not a good idea; the initial
+  behaviour is kept, `<fmu.id>.<port>` with the name of the FMU in lowercase (`brakerear.Disc.MaxTemperature`).
+  Commit `9884cef5` reverted (`57ffe9c8`). Bug B becomes a point of documentation.
+- **D2 — Compatibility of B**: no longer needed (nothing changes).
 - **D3 — Storage of the exposed names (C)**: `user_exposed_outputs` / `user_exposed_inputs` become
   `dict[str, str | None]` (exposed name, `None` when not exposed), as in the roadmap item; every reader changes
   (`details/fmu_detail.py`, `details/wire_detail.py`, `mcp_bridge.py`).
 - **D4 — Name of a port created by the routing of a link that crosses a sub-container (C)**: the exposed name of the
   inner port if it already has one in the sub-container; otherwise the inner port name if free in the sub-container,
-  else `<stem of the instance>.<port>` (the rule of `_auto_name` after D1).
+  else `<fmu.id>.<port>` (the rule of `_auto_name`, lowercase id, D1 revised).
 - **D5 — Edition of the exposed name in the GUI**: out of scope; a new roadmap item (show and edit the exposed name
   in the ports table of the detail panel of the FMU).
 - **D6 — Branch and order**: one branch `fix/exposed-ports`, one commit per step, in the order A, B, C.
@@ -86,21 +82,10 @@ Taken on 7 December 2026 (user):
   input `container.ts_multiplier` on the sub-container. Both SSP versions (`1.0`, `2.0`).
 - Commit: *ssp: export the ts_multiplier input of the sub-containers*.
 
-### Step 2 — Bug B: case of the names given by the automatic rules
+### Step 2 — Bug B: case of the names given by the automatic rules (reverted)
 
-- `container/builder.py` (D1): one helper `_auto_prefix(fmu)` = `Path(fmu.name).stem` (case kept), used by
-  `_auto_name()` (`auto_input` / `auto_output` on a name already exposed), by `auto_local`
-  (`local_portname = <prefix>.<port>`) and by `auto_parameter` (`parameter_name = <prefix>.<port>`). Unchanged:
-  `fmu.id` and the names built from it (`container.<id>.*` of the profiling locals, reset, `rt_ratio`, link names,
-  scheduled clocks, `xcp.py`).
-- Check the readers that rebuild these names (Simulink export, SSP writer and reader — `test_ssp_reader.py` l. 591
-  expects the names of `auto_local` —, `split.py`, assistant knowledge and `fmutool-agent`, MCP server contract):
-  none must lowercase or expect the lowercase name of an auto port.
-- Tests (`tests/unit/test_container_internals.py` or a new file): two instances `BrakeFront.fmu` / `BrakeRear.fmu`
-  of one FMU: `auto_output` gives `Disc.MaxTemperature` and `BrakeRear.Disc.MaxTemperature`, the same for
-  `auto_input`; `auto_local` / `auto_parameter` on an FMU with capitals (`Vehicle.fmu`) give `Vehicle.<port>`.
-  Update the existing tests that assert a lowercase name (most test FMUs are in lowercase: `bb_velocity.fmu`...).
-- Commit: *container: the automatic rules keep the case of the FMU name*.
+- Done in `9884cef5` (*container: the automatic rules keep the case of the FMU name*), then reverted in `57ffe9c8`
+  (D1 revised): the automatic rules keep `<fmu.id>.<port>`, in lowercase. Only the documentation changes (step 6).
 
 ### Step 3 — Bug C, import and export of the exposed names (Container Builder)
 
@@ -145,14 +130,12 @@ Taken on 7 December 2026 (user):
 
 - `CHANGELOG.md` (*Upstream*, *FMU Container*): **FIXED** SSP export of a sub-container with `ts_multiplier`;
   **FIXED** Container Builder keeps the names of the exposed ports (load and save, routing through sub-containers);
-  **CHANGED** the names given by `auto_input` / `auto_output` (name already exposed), `auto_local` and
-  `auto_parameter` keep the case of the FMU name (`BrakeRear.Disc.MaxTemperature`, `Vehicle.mass`): containers
-  rebuilt from an FMU name with capitals expose these variables under a new name; an explicit `input` / `output`
-  rule keeps the old one (D2).
-- `docs/user-guide/fmucontainer/container.md` l. 52-54: state the case (`<FMU stem>.<port>`, as written), with an
-  example with capitals, and the same for `auto_local` / `auto_parameter`; § *SSP export*: `ts_multiplier` of the
+- `docs/user-guide/fmucontainer/container.md` l. 52-54: state that the prefix is the name of the FMU or of the
+  instance without `.fmu`, **in lowercase** (`brakerear.Disc.MaxTemperature` for `BrakeRear.fmu`), the same for
+  `auto_local` / `auto_parameter`, and that an explicit `input` / `output` rule gives another name; § *SSP export*: `ts_multiplier` of the
   sub-containers listed with the options and the connector `container.ts_multiplier`.
-- `docs/local/ROADMAP.md`: new item for D5 (show and edit the exposed name in the ports table of the detail panel).
+- `docs/local/ROADMAP.md`: new item for D5 (show and edit the exposed name in the ports table of the detail panel);
+  the `auto_output` item closed as documented behaviour (D1 revised).
 - `docs/user-guide/fmucontainer/gui-usage.md`: the exposed names of a loaded assembly are kept; the name given to a
   port exposed by the routing of a link through a sub-container (D4).
 - Move this plan to `docs/local/done/`.
