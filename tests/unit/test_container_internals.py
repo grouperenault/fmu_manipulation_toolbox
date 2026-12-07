@@ -676,6 +676,26 @@ def test_an_fmu_that_cannot_be_embedded_is_refused_clearly(tmp_path, attributes,
 
 
 # --------------------------------------------------------------------------- #
+#               Names given by the automatic rules keep the case               #
+# --------------------------------------------------------------------------- #
+@pytest.mark.area("containers/VanDerPol")
+def test_the_automatic_rules_keep_the_case_of_the_fmu_name(area_dir):
+    """`<FMU>.<port>` is written with the name of the FMU or of the instance as given (`VanDerPolRear`), by
+    `auto_output` / `auto_input` on a name already exposed and by `auto_local` / `auto_parameter`; the variables of
+    the container itself keep the lowercase `id`."""
+    container = FMUContainer("pair", area_dir, reset_ports=True)
+    container.get_fmu("VanDerPol.fmu")
+    container.get_fmu("VanDerPol.fmu", "VanDerPolRear.fmu")
+    container.add_implicit_rule(auto_input=True, auto_output=True, auto_link=False, auto_parameter=True,
+                                auto_local=True)
+
+    assert {"x0", "x1", "VanDerPolRear.x0", "VanDerPolRear.x1", "VanDerPol.der(x0)",
+            "VanDerPolRear.der(x1)"} <= set(container.outputs)
+    assert {"VanDerPol.mu", "VanDerPolRear.mu", "container.vanderpol.reset",
+            "container.vanderpolrear.reset"} <= set(container.inputs)
+
+
+# --------------------------------------------------------------------------- #
 #                    Clocks and clocked variables are not exposed               #
 # --------------------------------------------------------------------------- #
 @pytest.fixture
