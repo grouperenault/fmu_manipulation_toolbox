@@ -56,8 +56,8 @@ belong to one node, and a saved JSON keeps the file of each instance (see
 
 !!! note "Instances and automatic rules"
     The instances of an FMU are never linked by `auto_link`: wire them explicitly. When `auto_input` or
-    `auto_output` exposes a port whose name is already used, it is exposed as `<fmu>.<port>`
-    (e.g. `bb_position-1.position1`).
+    `auto_output` exposes a port whose name is already used, it is exposed as `<fmu>.<port>`, with the name of
+    the instance in lowercase (e.g. `bb_position-1.position1`, `brakerear.Disc.MaxTemperature`).
 
 !!! note "Title bar color — Co-Simulation vs Model-Exchange"
     The color of a node's title bar reflects the FMI interface used to embed the FMU:
@@ -276,6 +276,18 @@ Lists all output ports with a checkbox to explicitly expose them at the containe
     When an FMU with an exposed output is nested inside a sub-container, the output is
     automatically propagated up through each parent container so that it remains reachable
     from the root container.
+
+!!! note "Names of the exposed ports"
+    A port checked in these tabs is exposed under its own name. A port of a loaded assembly
+    (JSON, SSP, container FMU) keeps the name it is exposed under in the file, even when it
+    differs from the name of the port (e.g. `BrakeFront.Disc.MeanTemperature` and
+    `BrakeRear.Disc.MeanTemperature` for the port `Disc.MeanTemperature` of two instances):
+    **Save** writes it back. These names cannot be edited in the GUI yet.
+
+    A wire that crosses a sub-container exposes the port on the sub-container: under the name
+    it already has there, otherwise the name it had in the loaded assembly, otherwise the name
+    of the port, or `<fmu>.<port>` (lowercase FMU name, as `auto_input` / `auto_output`) when
+    that name is already used by the sub-container.
 
 <a id="port-style-indicators"></a>
 

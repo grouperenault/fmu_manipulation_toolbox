@@ -1,6 +1,6 @@
 # Plan: names of the exposed ports (GUI, SSP export with `ts_multiplier`, `auto_output`)
 
-**Created**: 7 December 2026 — **Status**: to do (decisions taken) — **Roadmap**: Version 2.1, the last three items (Container Builder
+**Created**: 7 December 2026 — **Status**: done (7 December 2026) — **Roadmap**: Version 2.1, the last three items (Container Builder
 names of the exposed ports, SSP export with `ts_multiplier`, `auto_output` name in lowercase) —
 **Origin**: capsules 28 and 29 of `fmu_manipulation_demo` (`docs/local/capsule_sub_containers.md`,
 `docs/local/capsule_ts_multiplier.md`, step 6)
