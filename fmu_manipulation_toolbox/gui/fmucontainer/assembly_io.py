@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fmu_manipulation_toolbox.assembly import Assembly, AssemblyError, AssemblyNode
+from fmu_manipulation_toolbox.assembly import Assembly, AssemblyError, AssemblyNode, Port
 from fmu_manipulation_toolbox.container import FMUContainerError
 from fmu_manipulation_toolbox.split import FMUSplitter
 
@@ -73,6 +73,11 @@ class AssemblyIOMixin:
         def scene_name(name: str) -> str:
             """Name of the node of the FMU `name` of this level; sub-container names are kept."""
             return scene_names.get(name, name)
+
+        for direction, ports in (("input", assembly_node.input_ports), ("output", assembly_node.output_ports)):
+            for port, exposed_name in ports.items():
+                if port.fmu_name in nodes:
+                    nodes[port.fmu_name].container_port_names[(direction, port.port_name)] = exposed_name
 
         # Add Container in tree View
         container_name = assembly_node.name
@@ -157,7 +162,7 @@ class AssemblyIOMixin:
                     for sub_output in sub_output_ports_list:
                         if output[1] == sub_output[2]:
                             output[0] = sub_output[0]
-                            output[1] = sub_output[2]
+                            output[1] = sub_output[1]
                             logger.debug(f"Output port modified: {output}.")
                             break
 
@@ -378,14 +383,14 @@ class AssemblyIOMixin:
                 logger.warning(f"Cannot apply a start value: node '{fmu_name}' not found.")
 
         # Apply exposed output ports to scene nodes
-        for fmu_name, port_name, _exposed_name in output_ports_list:
+        for fmu_name, port_name, exposed_name in output_ports_list:
             node = nodes_by_name.get(fmu_name)
             if node:
-                node.user_exposed_outputs[port_name] = True
-                logger.debug(f"Exposed output '{fmu_name}/{port_name}'.")
+                node.user_exposed_outputs[port_name] = exposed_name or port_name
+                logger.debug(f"Exposed output '{fmu_name}/{port_name}' as '{exposed_name}'.")
 
         # Apply exposed input ports to scene nodes
-        for _exposed_name, fmu_name, port_name in input_ports_list:
+        for exposed_name, fmu_name, port_name in input_ports_list:
             if port_name == ConfigurationNode.RESET_RUNTIME_PORT_NAME:
                 # Exposed reset of an FMU or a sub-container: checked in the detail panel of the ConfigurationNode
                 if configuration_node is not None:
@@ -394,8 +399,8 @@ class AssemblyIOMixin:
                 continue
             node = nodes_by_name.get(fmu_name)
             if node:
-                node.user_exposed_inputs[port_name] = True
-                logger.debug(f"Exposed input '{fmu_name}/{port_name}'.")
+                node.user_exposed_inputs[port_name] = exposed_name or port_name
+                logger.debug(f"Exposed input '{fmu_name}/{port_name}' as '{exposed_name}'.")
 
         # Reset the detail panels so that the next sync_to_node/sync_to_wire
         # does not overwrite the just-loaded data with stale empty table content.
@@ -483,11 +488,17 @@ class AssemblyIOMixin:
 
     @staticmethod
     def _apply_links_on_assembly_node(assembly_node: AssemblyNode,
-                                      links_list: list[tuple]) -> list[tuple]:
-        """Distribute links into the correct assembly nodes recursively."""
+                                      links_list: list[tuple],
+                                      loaded_names: dict[tuple[str, Port], str] | None = None) -> list[tuple]:
+        """Distribute links into the correct assembly nodes recursively.
+
+        `loaded_names` gives, by ("input" | "output", port of an FMU), the name under which its container exposed the
+        port in the loaded assembly: a link that crosses the container is routed through that name.
+        """
+        loaded_names = loaded_names or {}
         for sub_assembly_node in assembly_node.children.values():
             links_list = AssemblyIOMixin._apply_links_on_assembly_node(
-                sub_assembly_node, links_list)
+                sub_assembly_node, links_list, loaded_names)
 
         logger.debug(f"{len(links_list)} link(s) applied.")
         logger.debug(f"Assembly node '{assembly_node.name}'.")
@@ -506,15 +517,19 @@ class AssemblyIOMixin:
                 assembly_node.add_link(link[0], link[1], link[2], link[3])
             elif from_is_local and not to_is_local:
                 # Source is local, destination is outside → expose as output
-                assembly_node.add_output(link[0], link[1], link[1])
-                remaining_links_list.append((assembly_node.name, link[1], link[2], link[3]))
+                output_name = AssemblyIOMixin._routed_name(assembly_node, assembly_node.output_ports, link[0], link[1],
+                                                           loaded_names.get(("output", Port(link[0], link[1]))))
+                assembly_node.add_output(link[0], link[1], output_name)
+                remaining_links_list.append((assembly_node.name, output_name, link[2], link[3]))
             elif not from_is_local and to_is_local:
                 # Source is outside, destination is local → expose as input. The reset inputs of the FMUs
                 # share one port name: the input is named after the FMU.
                 if link[3] == ConfigurationNode.RESET_RUNTIME_PORT_NAME:
                     input_name = ConfigurationNode.reset_input_name(link[2])
                 else:
-                    input_name = link[3]
+                    loaded_name = loaded_names.get(("input", Port(link[2], link[3])))
+                    input_name = AssemblyIOMixin._routed_name(assembly_node, assembly_node.input_ports, link[2],
+                                                              link[3], loaded_name)
                 assembly_node.add_input(input_name, link[2], link[3])
                 remaining_links_list.append((link[0], link[1], assembly_node.name, input_name))
             else:
@@ -522,6 +537,26 @@ class AssemblyIOMixin:
                 remaining_links_list.append(link)
 
         return remaining_links_list
+
+    @staticmethod
+    def _routed_name(assembly_node: AssemblyNode, exposed: dict[Port, str], fmu_name: str, port_name: str,
+                     loaded_name: str | None = None) -> str:
+        """Name under which *assembly_node* exposes the port of a link that crosses it: the name it already exposes
+        the port under (`exposed`: its inputs or its outputs), otherwise the name of the loaded assembly
+        (`loaded_name`) or the name of the port when no input or output of the node has it yet, otherwise
+        `<FMU>.<port>` (lowercase FMU name, as the `auto_*` rules), made unique."""
+        name = exposed.get(Port(fmu_name, port_name))
+        if name:
+            return name
+        used = set(assembly_node.input_ports.values()) | set(assembly_node.output_ports.values())
+        for name in (loaded_name, port_name):
+            if name and name not in used:
+                return name
+        name = f"{Path(fmu_name).stem.lower()}.{port_name}"
+        candidate, index = name, 1
+        while candidate in used:
+            candidate, index = f"{name}-{index}", index + 1
+        return candidate
 
     def create_assembly(self) -> Assembly | None:
         """Build an Assembly object from the current scene and tree state."""
@@ -581,13 +616,13 @@ class AssemblyIOMixin:
                 # Apply user-exposed output ports
                 for port_name, exposed in node.user_exposed_outputs.items():
                     if exposed:
-                        logger.debug(f"Output '{node.name}/{port_name}' exposed.")
-                        parent_assembly_node.add_output(reference, port_name, port_name)
+                        logger.debug(f"Output '{node.name}/{port_name}' exposed as '{exposed}'.")
+                        parent_assembly_node.add_output(reference, port_name, exposed)
                 # Apply user-exposed input ports
                 for port_name, exposed in node.user_exposed_inputs.items():
                     if exposed:
-                        logger.debug(f"Input '{node.name}/{port_name}' exposed.")
-                        parent_assembly_node.add_input(port_name, reference, port_name)
+                        logger.debug(f"Input '{node.name}/{port_name}' exposed as '{exposed}'.")
+                        parent_assembly_node.add_input(exposed, reference, port_name)
                 if parent_assembly_node.reset_ports and _reset_exposed(node.name):
                     parent_assembly_node.add_input(ConfigurationNode.reset_input_name(node.name), reference,
                                                    ConfigurationNode.RESET_RUNTIME_PORT_NAME)
@@ -678,8 +713,11 @@ class AssemblyIOMixin:
             # First propagate user-exposed outputs/inputs up through nested containers
             self._propagate_exposed_outputs(assembly.root)
             self._propagate_exposed_inputs(assembly.root)
-            # Then distribute links into the correct assembly nodes
-            self._apply_links_on_assembly_node(assembly.root, links_list)
+            # Then distribute links into the correct assembly nodes, through the names of the loaded assembly
+            loaded_names = {(direction, Port(path_by_name[node.name], port)): name
+                            for node in self._graph.scene.fmu_nodes()
+                            for (direction, port), name in node.container_port_names.items()}
+            self._apply_links_on_assembly_node(assembly.root, links_list, loaded_names)
             # Hints for an SSP export (not written in JSON, not used by the build): positions and architecture wires
             self._add_geometry_and_wires(assembly.root, path_by_name)
 

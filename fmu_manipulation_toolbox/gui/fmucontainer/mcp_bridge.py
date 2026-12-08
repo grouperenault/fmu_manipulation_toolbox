@@ -413,7 +413,7 @@ class QtAssemblyBridge:
             raise ValueError(f"FMU '{fmu}' is not in the assembly.")
         if port not in node.fmu_input_names:
             raise ValueError(f"'{port}' is not an input of '{node.name}'.")
-        node.user_exposed_inputs[port] = True
+        node.user_exposed_inputs[port] = node.user_exposed_inputs.get(port) or port
         self._resync_fmu_detail_panel(node)
         self._mark_dirty()
         logger.info(f"AI Assistant: input '{node.name}/{port}' exposed.")
@@ -428,7 +428,7 @@ class QtAssemblyBridge:
             raise ValueError(f"FMU '{fmu}' is not in the assembly.")
         if port not in node.fmu_output_names:
             raise ValueError(f"'{port}' is not an output of '{node.name}'.")
-        node.user_exposed_outputs[port] = True
+        node.user_exposed_outputs[port] = node.user_exposed_outputs.get(port) or port
         self._resync_fmu_detail_panel(node)
         self._mark_dirty()
         logger.info(f"AI Assistant: output '{node.name}/{port}' exposed.")

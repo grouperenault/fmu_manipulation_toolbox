@@ -191,6 +191,35 @@ def test_the_threshold_of_the_multithreaded_mode_is_kept(area_dir):
         assert b"mtThreshold" not in ssp.read("SystemStructure.ssd")
 
 
+@pytest.mark.parametrize("version", ["1.0", "2.0"])
+def test_the_ts_multiplier_of_a_sub_container_is_linked_through_ssp(data_dir, tmp_path, version):
+    """The interface of a sub-container with `ts_multiplier` has its input `container.ts_multiplier`: the parent
+    links to it, and the file read back gives the same container."""
+    shutil.copy(data_dir / "fmi3" / "bouncing_ball" / "bb_velocity.fmu", tmp_path / "bb_velocity.fmu")
+    shutil.copy(data_dir / "fmi3" / "bouncing_ball" / "bb_position.fmu", tmp_path / "bb_position.fmu")
+    assembly = Assembly(fmu_directory=tmp_path)
+    inner = AssemblyNode("inner.fmu", step_size=0.001, ts_multiplier=True, auto_link=False, auto_input=False,
+                         auto_output=False)
+    inner.add_fmu("bb_position.fmu")
+    inner.add_input("velocity", "bb_position.fmu", "velocity")
+    inner.add_output("bb_position.fmu", "position1", "height")
+    root = AssemblyNode("root.fmu", step_size=0.01, auto_link=False, auto_input=False, auto_output=False)
+    root.add_sub_node(inner)
+    root.add_fmu("bb_velocity.fmu")
+    root.add_link("bb_velocity.fmu", "velocity", "inner.fmu", "velocity")
+    root.add_link("bb_velocity.fmu", "velocity", "inner.fmu", "container.ts_multiplier")
+    root.add_output("inner.fmu", "height", "height")
+    assembly.root = root
+
+    assembly.write_ssp(tmp_path / "scheduled.ssp", ssp_version=version)
+
+    _assert_valid(tmp_path / "scheduled.ssp")
+    assert 'endElement="inner" endConnector="container.ts_multiplier"' in _ssd(tmp_path / "scheduled.ssp")
+    read = Assembly(tmp_path / "scheduled.ssp", fmu_directory=tmp_path)
+    assert _shape(read.root) == _shape(root)
+    read.make_fmu("scheduled.fmu")
+
+
 @pytest.mark.area("containers/ssp")
 def test_an_ssp_file_without_options_annotation_takes_the_command_line(area_dir):
     assert Assembly("bouncing.ssp", default_step_size=0.5).root.step_size == 0.5

@@ -51,7 +51,10 @@ The `fmucontainer` command creates a FMU, named Container, from a description fi
 
   When *auto_input* or *auto_output* exposes a port whose name is already used by an input or an output of the
   container, the port is exposed as `<fmu>.<port>` instead (e.g. `bb_position-1.position1`), so that every
-  variable of the container keeps a distinct name.
+  variable of the container keeps a distinct name. *auto_local* and *auto_parameter* always expose a port as
+  `<fmu>.<port>`. In these names, `<fmu>` is the name of the FMU, or of the instance, without `.fmu` and **in
+  lowercase**: the port `Disc.MaxTemperature` of the instance `BrakeRear.fmu` is exposed as
+  `brakerear.Disc.MaxTemperature`. An explicit `input` or `output` rule gives a port any other name.
 
   Clocks and clocked variables (attribute `clocks`) are never exposed: the container has no clocked partition on its
   interface. Exposing one explicitly (JSON, SSP, API) is reported as an error and the port is left out, the build goes
@@ -415,6 +418,10 @@ container, and other tools see the whole system.
 The `auto*` options are written `false`, the routing being explicit. When the file is read, the options of the
 annotation **prevail** over those of the command line (a message says so); a file without annotation takes the
 command line.
+
+A sub-container with `tsMultiplier="true"` has the connector `container.ts_multiplier` (an input of type integer) on
+its system: the connection of its parent driving the step multiplier is written like any other, and read back as a
+link to `container.ts_multiplier`.
 
 SSP 2.0 is written by default; `Assembly.write_ssp(filename, ssp_version="1.0")` writes SSP 1.0, the FMI-3 types
 being written as FMI-2 ones (`Real`, `Integer`).

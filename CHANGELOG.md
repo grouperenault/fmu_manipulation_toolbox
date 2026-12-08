@@ -146,6 +146,14 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
   refused with a clear `FMUContainerError`; it raised a raw `KeyError`.
 - 🟠 **FIXED** SSP export of a system without component or without connection: the empty `Elements` and `Connections`
   it wrote are refused by the SSP schema; they are now left out.
+- 🟠 **FIXED** SSP export of a sub-container with `ts_multiplier`: its interface had no input `container.ts_multiplier`,
+  so the export of a link of the parent to it failed ("Port '…/container.ts_multiplier' does not exist").
+- 🟠 **FIXED** the Container Builder lost the names of the exposed ports of a loaded assembly: each port was exposed
+  under its own name, so two instances of an FMU exposing the same port collided, the outputs of a sub-container
+  exposed up to the root under another name pointed to a port that does not exist, and **Save** as JSON, FMU or SSP
+  failed or renamed the ports. The names are kept, and a link that crosses a sub-container goes through the name the
+  sub-container had, otherwise the name of the port, or `<fmu>.<port>` (lowercase, as `auto_input` / `auto_output`)
+  when it is taken.
 - 🟢 **ADDED** **SSP export**: `Assembly.write_ssp()`, `fmucontainer -dump-ssp` and **Export as SSP** in the
   Container Builder. The routing is written resolved (the `auto_*` rules become connections), the options and the
   dropped ports of each container go in an annotation `fmu_manipulation_toolbox.container`, the start values,
