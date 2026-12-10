@@ -9,21 +9,23 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QHeaderView,
     QLabel,
+    QStyledItemDelegate,
     QTableView,
     QVBoxLayout,
     QWidget,
 )
 
-from fmu_manipulation_toolbox.container.types import MT_THRESHOLD
+from fmu_manipulation_toolbox.container.types import ME_SOLVER, ME_SOLVERS, MT_THRESHOLD
 from fmu_manipulation_toolbox.help import Help
 
 
 class ContainerParameters:
     def __init__(self, name: str, step_size="", mt=False, profiling=False, sequential=False, auto_link=True,
                  auto_input=True, auto_output=True, auto_parameter=False, auto_local=False, ts_multiplier=False,
-                 reset_ports=False, mt_threshold=MT_THRESHOLD, **_):
+                 reset_ports=False, mt_threshold=MT_THRESHOLD, me_solver=ME_SOLVER, **_):
         self.name = name
         self.parameters = {
             "step_size": step_size,
@@ -38,10 +40,42 @@ class ContainerParameters:
             "auto_local": auto_local,
             "ts_multiplier": ts_multiplier,
             "reset_ports": reset_ports,
+            "me_solver": me_solver,
         }
 
     def __repr__(self):
         return " ".join([f"{k} = {v}\n" for k, v in self.parameters.items()])
+
+
+class _ChoiceDelegate(QStyledItemDelegate):
+    """Edits the values of the parameters that have a closed list of choices (`me_solver`) with a combo box; the
+    other values keep the default editor."""
+
+    CHOICES = {"me_solver": list(ME_SOLVERS)}
+
+    def _choices(self, index) -> list[str] | None:
+        return self.CHOICES.get(index.sibling(index.row(), 0).data())
+
+    def createEditor(self, parent, option, index):
+        choices = self._choices(index)
+        if choices is None:
+            return super().createEditor(parent, option, index)
+        combo = QComboBox(parent)
+        combo.addItems(choices)
+        combo.activated.connect(lambda _: self.commitData.emit(combo))
+        return combo
+
+    def setEditorData(self, editor, index):
+        if isinstance(editor, QComboBox):
+            editor.setCurrentText(index.data())
+        else:
+            super().setEditorData(editor, index)
+
+    def setModelData(self, editor, model, index):
+        if isinstance(editor, QComboBox):
+            model.setData(index, editor.currentText())
+        else:
+            super().setModelData(editor, model, index)
 
 
 class ContainerDetailWidget(QWidget):
@@ -64,6 +98,8 @@ class ContainerDetailWidget(QWidget):
         self._model.setHorizontalHeaderLabels(["Parameters", ""])
         self._table = QTableView()
         self._table.setModel(self._model)
+        self._delegate = _ChoiceDelegate(self._table)
+        self._table.setItemDelegateForColumn(1, self._delegate)
 
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.horizontalHeader().setStretchLastSection(True)
