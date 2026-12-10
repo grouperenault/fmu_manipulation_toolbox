@@ -156,6 +156,25 @@ def test_me_solver_is_the_default_of_the_container(fmus):
     _assert_results("coupled", ["y", "z"], case="coupled-1")
 
 
+def test_me_solver_of_an_assembly_node(fmus):
+    """`me_solver` of an `AssemblyNode` (the JSON option) reaches the built container."""
+    node = AssemblyNode("coupled.fmu", step_size=0.001, auto_link=False, auto_input=False, auto_output=False,
+                        me_solver="rk4")
+    node.add_fmu("VanDerPolME.fmu")
+    node.add_fmu("FeedthroughME.fmu")
+    node.add_fmu("FeedthroughME-1.fmu", "FeedthroughME.fmu")
+    node.add_link("VanDerPolME.fmu", "x0", "FeedthroughME.fmu", "Float64_continuous_input")
+    node.add_link("VanDerPolME.fmu", "x1", "FeedthroughME.fmu", "Float32_continuous_input")
+    node.add_link("FeedthroughME.fmu", "Float64_continuous_output", "FeedthroughME-1.fmu", "Float64_continuous_input")
+    node.add_link("FeedthroughME.fmu", "Float32_continuous_output", "FeedthroughME-1.fmu", "Float32_continuous_input")
+    node.add_output("FeedthroughME-1.fmu", "Float64_continuous_output", "y")
+    node.add_output("FeedthroughME-1.fmu", "Float32_continuous_output", "z")
+    assembly = Assembly(fmu_directory=Path(".").resolve())
+    assembly.root = node
+    assembly.make_fmu(fmi_version=3)
+    _assert_results("coupled", ["y", "z"], case="coupled-1")
+
+
 def test_the_importer_overrides_me_solver(fmus):
     """The parameter `container.solver` set by the importer before the initialization prevails over `me_solver`."""
     _coupled("coupled", me_solver="rk4")

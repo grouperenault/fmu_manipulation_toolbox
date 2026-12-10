@@ -827,6 +827,11 @@ def test_fmi2_aggregate_exposed_through_a_local_variable(aggregates):
         [f"{local_input} 1 7", f"{local_input + 1} 1 9"]
 
 
+def test_an_unknown_me_solver_is_refused(tmp_path):
+    with pytest.raises(FMUContainerError, match="Unknown ME solver 'rk45'"):
+        FMUContainer("unknown", tmp_path).make_fmu("unknown.fmu", me_solver="rk45")
+
+
 def test_negative_mt_threshold_is_refused(tmp_path):
     with pytest.raises(FMUContainerError, match="cannot be negative"):
         FMUContainer("negative", tmp_path).make_fmu("negative.fmu", mt=True, mt_threshold=-1.0)

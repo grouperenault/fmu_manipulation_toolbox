@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .container import FMUContainer
-from .container.types import MT_THRESHOLD
+from .container.types import ME_SOLVER, ME_SOLVERS, MT_THRESHOLD
 from .textfiles import ENCODING, open_text
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
@@ -232,6 +232,8 @@ class AssemblyNode:
         auto_local (bool): Automatically expose local variables of embedded FMUs.
         ts_multiplier (bool): Add a `TS_MULTIPLIER` input port to control step size dynamically.
         reset_ports (bool): Add a `container.reset` input to each embedded FMU, to reset it during the simulation.
+        me_solver (str): Solver of the Model-Exchange FMUs of the container, `"euler"` (default) or `"rk4"`: the
+            start value of its parameter `container.solver`. Ignored when the container has no Model-Exchange FMU.
         parent (AssemblyNode | None): Parent node in a hierarchical assembly, or `None` for root.
         children (dict[str, AssemblyNode]): Sub-container nodes, keyed by name.
         fmu_names_list (list[str]): Ordered list of the names of the embedded FMUs. A name is also the path of
@@ -256,7 +258,8 @@ class AssemblyNode:
 
     def __init__(self, name: str, step_size: float | str | None = None, mt=False, profiling=False, sequential=False,
                  auto_link=True, auto_input=True, auto_output=True, auto_parameter=False, auto_local=False,
-                 ts_multiplier=False, reset_ports=False, mt_threshold: float = MT_THRESHOLD):
+                 ts_multiplier=False, reset_ports=False, mt_threshold: float = MT_THRESHOLD,
+                 me_solver: str = ME_SOLVER):
         self.name = name
         self.step_size: float | None
         if step_size:
@@ -281,6 +284,9 @@ class AssemblyNode:
         self.auto_local = auto_local
         self.ts_multiplier = ts_multiplier
         self.reset_ports = reset_ports
+        if me_solver not in ME_SOLVERS:
+            raise AssemblyError(f"Unknown ME solver '{me_solver}': {', '.join(ME_SOLVERS)}.")
+        self.me_solver = me_solver
         #: Whether the implicit links and ports (`auto_*`) were made explicit by a build (`make_fmu`).
         self.implicit_resolved = False
 
@@ -479,7 +485,7 @@ class AssemblyNode:
 
         container.make_fmu(filename, self.step_size, mt=self.mt, profiling=self.profiling, sequential=self.sequential,
                            debug=debug, ts_multiplier=self.ts_multiplier, datalog=datalog,
-                           mt_threshold=self.mt_threshold)
+                           mt_threshold=self.mt_threshold, me_solver=self.me_solver)
 
         for node in self.children.values():
             logger.info(f"Deleting the transient FMU container '{node.name}'.")
@@ -631,7 +637,8 @@ class Assembly:
                  default_auto_input=True, debug=False, default_sequential=False, default_auto_output=True,
                  default_mt=False, default_profiling=False, fmu_directory: Path = Path("."),
                  default_auto_parameter=False, default_auto_local=False, default_ts_multiplier=False,
-                 default_reset_ports=False, default_mt_threshold: float = MT_THRESHOLD):
+                 default_reset_ports=False, default_mt_threshold: float = MT_THRESHOLD,
+                 default_me_solver: str = ME_SOLVER):
         self.filename = Path(filename) if filename else None
         self.default_auto_input = default_auto_input
         self.debug = debug
@@ -642,6 +649,7 @@ class Assembly:
         self.default_auto_local = default_auto_local
         self.default_mt = default_mt
         self.default_mt_threshold = default_mt_threshold
+        self.default_me_solver = default_me_solver
         self.default_sequential = default_sequential
         self.default_profiling = default_profiling
         self.default_ts_multiplier = default_ts_multiplier
@@ -706,7 +714,8 @@ class Assembly:
                                  sequential=self.default_sequential, auto_input=self.default_auto_input,
                                  auto_output=self.default_auto_output, auto_parameter=self.default_auto_parameter,
                                  auto_local=self.default_auto_local, ts_multiplier=self.default_ts_multiplier,
-                                 reset_ports=self.default_reset_ports, mt_threshold=self.default_mt_threshold)
+                                 reset_ports=self.default_reset_ports, mt_threshold=self.default_mt_threshold,
+                                 me_solver=self.default_me_solver)
 
         with open_text(self.input_pathname) as file:
             reader = csv.reader(file, delimiter=';')
@@ -834,17 +843,18 @@ class Assembly:
         ts_multiplier = data.get("ts_multiplier", self.default_ts_multiplier)               # 7b
         reset_ports = data.get("reset_ports", self.default_reset_ports)                     # 7c
         mt_threshold = data.get("mt_threshold", self.default_mt_threshold)                  # 7d
+        me_solver = data.get("me_solver", self.default_me_solver)                           # 7e
 
         node = AssemblyNode(name, step_size=step_size, auto_link=auto_link, mt=mt, profiling=profiling,
                             sequential=sequential,
                             auto_input=auto_input, auto_output=auto_output, auto_parameter=auto_parameter,
                             auto_local=auto_local, ts_multiplier=ts_multiplier, reset_ports=reset_ports,
-                            mt_threshold=mt_threshold)
+                            mt_threshold=mt_threshold, me_solver=me_solver)
 
         paths = {}
         for key, value in data.items():
             if key in ('name', 'step_size', 'auto_link', 'auto_input', 'auto_output', 'mt', 'profiling', 'sequential',
-                       'auto_parameter', 'auto_local', 'ts_multiplier', 'reset_ports', 'mt_threshold'):
+                       'auto_parameter', 'auto_local', 'ts_multiplier', 'reset_ports', 'mt_threshold', 'me_solver'):
                 continue  # Already read
 
             elif key == "container":  # 8
@@ -980,6 +990,9 @@ class Assembly:
 
         if node.mt_threshold != MT_THRESHOLD:
             json_node["mt_threshold"] = node.mt_threshold   # 7d
+
+        if node.me_solver != ME_SOLVER:
+            json_node["me_solver"] = node.me_solver         # 7e
 
         if node.children:
             json_node["container"] = [self._json_encode_node(child) for child in node.children.values()]  # 8

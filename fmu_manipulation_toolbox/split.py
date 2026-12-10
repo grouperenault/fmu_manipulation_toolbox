@@ -11,6 +11,8 @@ from .container.types import (
     CONTAINER_TO_FMI,
     CONVERSION_FUNCTION,
     FMI_TO_CONTAINER,
+    ME_SOLVER,
+    ME_SOLVERS,
     MT_THRESHOLD,
     START_VALUE_TYPES,
     enumeration_as_integer,
@@ -300,6 +302,12 @@ class FMUSplitterDescription:
             self.config["sequential"] = flags[2] == "1"
             if len(flags) >= 4 and int(flags[3]) / 1e6 != MT_THRESHOLD:     # format ≥ 10, in µs
                 self.config["mt_threshold"] = int(flags[3]) / 1e6
+            if len(flags) >= 5:                                             # format ≥ 11
+                me_solver = {value: name for name, value in ME_SOLVERS.items()}.get(int(flags[4]))
+                if me_solver is None:
+                    raise FMUSplitterError(f"Unknown ME solver '{flags[4]}' in the flags '{' '.join(flags)}'.")
+                if me_solver != ME_SOLVER:
+                    self.config["me_solver"] = me_solver
             if self.file_format == 1:
                 self.file_format = 2
             logger.debug(f"File format: {self.file_format}.")

@@ -151,3 +151,26 @@ def test_fmusplit_mt_threshold(area_dir, mt_threshold):
     Assembly("threaded.json", fmu_directory=out_dir, debug=True).make_fmu(filename="rebuilt.fmu")
     assert_identical_files("threaded/resources/container.txt", out_dir / "rebuilt/resources/container.txt")
 
+
+
+@pytest.mark.area("containers/bouncing_ball")
+@pytest.mark.parametrize("me_solver", ["rk4", None])
+def test_fmusplit_me_solver(area_dir, me_solver):
+    """`me_solver` comes back in the JSON when it is not the default, as the builder writes it; the JSON rebuilds the
+    same container. Its FMUs are Co-Simulation ones: the option is accepted, silently, without `container.solver`."""
+    description = {"name": "solved.fmu", "fmu": ["bb_position.fmu", "bb_velocity.fmu"],
+                   "link": [["bb_velocity.fmu", "velocity", "bb_position.fmu", "velocity"]]}
+    if me_solver is not None:
+        description["me_solver"] = me_solver
+    Path("solved.json").write_text(json.dumps(description))
+    assembly = Assembly("solved.json", debug=True)
+    assembly.make_fmu()
+    assembly.write_json("written.json")
+    assert json.loads(Path("written.json").read_text()).get("me_solver") == me_solver
+    assert "container.solver" not in Path("solved/modelDescription.xml").read_text()
+
+    out_dir = _run_fmusplit("solved")
+    split = json.loads((out_dir / "solved.json").read_text())
+    assert split.get("me_solver") == me_solver
+    Assembly("solved.json", fmu_directory=out_dir, debug=True).make_fmu(filename="rebuilt.fmu")
+    assert_identical_files("solved/resources/container.txt", out_dir / "rebuilt/resources/container.txt")
