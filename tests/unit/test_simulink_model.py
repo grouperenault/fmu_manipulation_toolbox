@@ -160,3 +160,45 @@ def test_no_delay_without_loop(ball):
     assembly.root = root
     model = SimulinkExporter(assembly).analyse()
     assert not any(isinstance(block, DelayBlock) for block in model.root.blocks.values())
+
+
+# --------------------------------------------------------------------------- #
+#                 Solver of the model: me_solver of the root                   #
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def me(data_dir):
+    """Model-Exchange FMUs (their description is enough for the analysis)."""
+    return data_dir / "me"
+
+
+def _me_node(name, **options):
+    node = _node(name, step_size=0.01, **options)
+    node.add_fmu("position_me.fmu")
+    node.add_fmu("velocity_me.fmu")
+    node.add_link("velocity_me.fmu", "velocity", "position_me.fmu", "velocity")
+    return node
+
+
+@pytest.mark.parametrize("me_solver, solver", [("euler", "ode1"), ("rk4", "ode4")])
+def test_the_solver_follows_me_solver(me, me_solver, solver):
+    assembly = Assembly(fmu_directory=me)
+    assembly.root = _me_node("me.fmu", me_solver=me_solver)
+    assert SimulinkExporter(assembly).analyse().solver == solver
+
+
+def test_no_solver_without_model_exchange_fmu(ball):
+    assembly = Assembly("bouncing.csv", fmu_directory=ball, default_me_solver="rk4")
+    assert SimulinkExporter(assembly).analyse().solver is None
+
+
+def test_the_root_decides_the_solver(me, caplog):
+    """The model has one solver: the `me_solver` of the root, even when only a sub-container has ME FMUs."""
+    assembly = Assembly(fmu_directory=me)
+    root = _node("root.fmu", step_size=0.01, me_solver="euler")
+    root.add_sub_node(_me_node("sub.fmu", me_solver="rk4"))
+    assembly.root = root
+    with caplog.at_level(logging.WARNING, logger="fmu_manipulation_toolbox"):
+        model = SimulinkExporter(assembly).analyse()
+    assert model.solver == "ode1"
+    assert "The Simulink model has one solver, the one of the root container (euler): the ME solver of 'sub.fmu' " \
+           "is not followed." in caplog.messages

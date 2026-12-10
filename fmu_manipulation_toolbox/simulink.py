@@ -42,6 +42,9 @@ def reserved_folder(folder: Path) -> bool:
 #: have the same name: the model would shadow the function.
 MODEL_SUFFIX = "_model"
 
+#: Fixed-step solver of the Simulink model for the `me_solver` of the root container (Model-Exchange FMUs).
+SIMULINK_SOLVERS = {"euler": "ode1", "rk4": "ode4"}
+
 
 # ----------------------------------------------------------------------------------------------- intermediate model
 @dataclass
@@ -158,6 +161,7 @@ class SimulinkModel:
     start_time: float | None
     stop_time: float | None
     fmu_files: dict[str, Path]          # file name -> FMU file
+    solver: str | None = None           # `Solver` of the model (`ode1`, `ode4`), from `me_solver`, when it has ME FMUs
 
     def systems(self):
         """The systems of the model, the root first, then the subsystems (depth first)."""
@@ -237,6 +241,7 @@ class SimulinkExporter:
         self._analysed: dict[Path, EmbeddedFMU] = {}    # one analysis per FMU file, shared by its instances
         self.fmu_files: dict[str, Path] = {}
         self.sample_times: list[float] = []
+        self.me_nodes: list[AssemblyNode] = []          # the nodes that embed a Model-Exchange FMU
 
     # --------------------------------------------------------------------------------------------- public API
     def analyse(self, name: str | None = None) -> SimulinkModel:
@@ -254,7 +259,19 @@ class SimulinkExporter:
         system = self._system(root)
         return SimulinkModel(name=name or matlab_name(root.name), root=system,
                              fixed_step=gcd_of_steps(self.sample_times),
-                             start_time=root.start_time, stop_time=root.stop_time, fmu_files=self.fmu_files)
+                             start_time=root.start_time, stop_time=root.stop_time, fmu_files=self.fmu_files,
+                             solver=self._solver(root))
+
+    def _solver(self, root: AssemblyNode) -> str | None:
+        """The `Solver` of the model: the one of `me_solver` of the root container, the model having one solver
+        only, when the assembly has Model-Exchange FMUs; otherwise none, Simulink chooses."""
+        if not self.me_nodes:
+            return None
+        others = [node.name for node in self.me_nodes if node.me_solver != root.me_solver]
+        if others:
+            logger.warning(f"The Simulink model has one solver, the one of the root container ({root.me_solver}): "
+                           f"the ME solver of {', '.join(repr(name) for name in others)} is not followed.")
+        return SIMULINK_SOLVERS[root.me_solver]
 
     def export(self, filename: str | Path) -> Path:
         """Write the MATLAB script that builds and saves the Simulink model (decisions 28, 33).
@@ -354,6 +371,8 @@ class SimulinkExporter:
         self._check_options(node)
         children = {name: self._system(child) for name, child in node.children.items()}
         fmus = {name: self._embedded(node, name) for name in node.fmu_names_list}
+        if any(fmu.is_me for fmu in fmus.values()):
+            self.me_nodes.append(node)
         system = SimulinkSystem(block_name(node.name), self._step(node, fmus, children))
         self.sample_times.append(system.sample_time)
 
@@ -816,6 +835,8 @@ class MatlabWriter:
         ]
         settings = [("SolverType", "Fixed-step"), ("FixedStep", matlab_number(model.fixed_step)),
                     ("EnableMultiTasking", "off"), ("BlockReduction", "off")]
+        if model.solver is not None:
+            settings.append(("Solver", model.solver))
         if model.start_time is not None:
             settings.append(("StartTime", matlab_number(model.start_time)))
         if model.stop_time is not None:
