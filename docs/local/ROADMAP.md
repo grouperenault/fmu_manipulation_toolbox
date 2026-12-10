@@ -34,3 +34,6 @@
   `auto_local` / `auto_parameter`: kept by decision and documented (plan `exposed_ports_fixes`, D1 revised)
 - [ ] Container Builder: show and edit the name under which a port is exposed, in the ports table of the detail panel
   of the FMU (the name of a loaded assembly is kept, but cannot be changed in the GUI)
+- [X] Container: choice of the solver of the Model-Exchange FMUs, option `me_solver` (`euler`, `rk4`) of each
+  container in the JSON, SSP, Container Builder, AI Assistant, CLI and Simulink export; `container.solver` a fixed
+  parameter, its default in `container.txt` version 11. Plan `me_solver_option`

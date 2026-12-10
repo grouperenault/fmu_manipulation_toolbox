@@ -21,7 +21,7 @@ LARGE_FMU_VARIABLES = 5000
 #: Budgets checked by the tests. The definitions were raised from 17 000 when `describe_port`, `rename_ports` and the
 #: filters by type and variability were added, after the descriptions were compacted (docs/local/agent_skills.md);
 #: then to 18 200 for the container option `mt_threshold` (docs/local/done/perf_maintainability.md, D13); then to
-#: 18 300 for the container option `me_solver` (docs/local/me_solver_option.md, step 7).
+#: 18 300 for the container option `me_solver` (docs/local/done/me_solver_option.md, step 7).
 DEFINITIONS_BUDGET = 18_300
 RESULT_BUDGET = 12_000
 

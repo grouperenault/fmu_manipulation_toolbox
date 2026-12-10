@@ -7,6 +7,15 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
 
 ## FMU Container
 
+- 🟢 **ADDED** **choice of the solver of the Model-Exchange FMUs**: option `me_solver` of each container, `euler`
+  (default) or `rk4`, in the JSON description, the SSP options annotation (`meSolver`), the Container Builder (combo
+  box), the AI Assistant (`set_container_options`), the command line (`fmucontainer -me-solver`) and the Python API
+  (`AssemblyNode`, `make_fmu`); read back by `fmusplit`; the Simulink export sets the `Solver` of the model (`ode1`,
+  `ode4`) from the root container. See [Choice of the solver](docs/user-guide/fmucontainer/container.md#choice-of-the-solver).
+- 🔵 **CHANGED** `container.solver` (containers with Model-Exchange FMUs) is a fixed parameter, whose start value is
+  `me_solver`; it was a discrete input, though read once at the end of the initialization. The importer, or a parent
+  container through a start value, still sets it before; a parent no longer reports it as an unconnected input.
+  `container.txt` is in version 11 (`<ME_SOLVER>` on the flags line).
 - 🟢 **ADDED** **Simulink export** (alpha stage, a warning is logged): `fmucontainer -simulink toto.m`, **Save** as a
   *MATLAB script for Simulink* (`.m`) in the Container Builder, or `Assembly.make_simulink()`, write a MATLAB script whose function `toto()`
   builds and saves the Simulink model `toto_model.slx` (MATLAB R2024a or newer) with native FMU blocks: one atomic

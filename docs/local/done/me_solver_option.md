@@ -1,6 +1,6 @@
 # Plan: choice of the Model-Exchange solver as a container option
 
-**Created**: 10 December 2026 — **Status**: to do (decisions taken) — **Roadmap**: Version 2.1 (new item) —
+**Created**: 10 December 2026 — **Status**: done (10 December 2026) — **Roadmap**: Version 2.1 (new item) —
 **Origin**: question of the user on the documentation of the solver of the ME FMUs (fmu_manipulation_demo session)
 
 The container integrates its Model-Exchange FMUs with a fixed-step solver that the C runtime offers in two variants,
