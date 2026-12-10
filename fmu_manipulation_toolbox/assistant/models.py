@@ -9,7 +9,7 @@ This module imports Pydantic, which ships with ``fastmcp``; it is therefore
 only imported when the server is actually built.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
@@ -79,6 +79,10 @@ class ContainerOptions(BaseModel):
         default=None,
         description="Add a `container.reset` input to each FMU: true resets and "
                     "initializes it again. Link it, or expose it as `container.<fmu>.reset`.",
+    )
+    me_solver: Literal["euler", "rk4"] | None = Field(
+        default=None,
+        description="Solver of the Model-Exchange FMUs (default: euler).",
     )
 
     def changes(self) -> dict[str, Any]:

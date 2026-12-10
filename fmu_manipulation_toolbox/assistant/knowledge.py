@@ -45,7 +45,8 @@ Recommended workflow:
    (only needed when auto_input/auto_output are disabled or for clarity).
 7. `set_start_value(fmu, port, value)` for initial values / parameters.
 8. `set_container_options({...})` for step_size, mt, profiling, sequential,
-   auto_link, auto_input, auto_output, auto_parameter, auto_local.
+   auto_link, auto_input, auto_output, auto_parameter, auto_local, and
+   me_solver (euler or rk4: the solver of the Model-Exchange FMUs).
 9. `analyze_assembly` to review the assembly before building: `mode='summary'`
    for its structure, `mode='lint'` for its known traps. `get_assembly_json`
    gives the details, one container (`node`) and one section at a time when

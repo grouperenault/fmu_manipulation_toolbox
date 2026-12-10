@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..assembly import Assembly, AssemblyError, AssemblyNode, instance_name
-from ..container.types import MT_THRESHOLD
+from ..container.types import ME_SOLVER, MT_THRESHOLD
 from ..operations import FMU, ModelVariable, OperationAbstract
 from ..terminals import Terminals
 from .bridge import SUPPORTED_FMI_VERSIONS
@@ -42,6 +42,7 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "ts_multiplier": False,
     "reset_ports": False,
     "mt_threshold": MT_THRESHOLD,
+    "me_solver": ME_SOLVER,
 }
 
 #: Default name of the container being described.
