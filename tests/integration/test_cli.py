@@ -70,6 +70,25 @@ def test_fmucontainer_mt_threshold(area_dir):
     assert lines[lines.index(flags) + 1] == "1 0 0 2000 0"
 
 
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_me_solver(area_dir):
+    """`-me-solver`: the solver of the containers that do not give one, on the flags line of `container.txt`."""
+    sys.argv = ["fmucontainer", "-container", "cli-bouncing.csv", "-fmu-directory", ".", "-me-solver", "rk4", "-debug"]
+    fmucontainer()
+    lines = Path("cli-bouncing/resources/container.txt").read_text().splitlines()
+    assert lines[2].split()[-1] == "1"
+
+
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_me_solver_of_the_description_prevails(area_dir):
+    Path("euler.json").write_text('{"name": "euler.fmu", "me_solver": "euler", '
+                                  '"fmu": ["bb_position.fmu", "bb_velocity.fmu"]}')
+    sys.argv = ["fmucontainer", "-container", "euler.json", "-fmu-directory", ".", "-me-solver", "rk4", "-debug"]
+    fmucontainer()
+    lines = Path("euler/resources/container.txt").read_text().splitlines()
+    assert lines[2].split()[-1] == "0"
+
+
 @pytest.mark.area("containers/arch")
 def test_fmucontainer_json(area_dir):
     sys.argv = ["fmucontainer", "-fmu-directory", ".", "-container", "cli-flat.json", "-dump"]
