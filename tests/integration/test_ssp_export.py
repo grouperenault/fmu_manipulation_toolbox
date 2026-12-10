@@ -191,6 +191,37 @@ def test_the_threshold_of_the_multithreaded_mode_is_kept(area_dir):
         assert b"mtThreshold" not in ssp.read("SystemStructure.ssd")
 
 
+@pytest.mark.area("containers/ssp")
+def test_the_me_solver_is_kept(area_dir):
+    """`me_solver` goes to the options annotation when it is not the default, and comes back from it; an annotation
+    without it means `euler`, whatever the command line."""
+    first = Assembly("bouncing.ssp")
+    first.root.me_solver = "rk4"
+    first.write_ssp("solver.ssp")
+    assert 'meSolver="rk4"' in _ssd(Path("solver.ssp"))
+    _assert_valid(Path("solver.ssp"))
+    assert Assembly("solver.ssp").root.me_solver == "rk4"
+
+    Assembly("bouncing.ssp").write_ssp("default.ssp")
+    assert "meSolver" not in _ssd(Path("default.ssp"))
+    assert Assembly("default.ssp", default_me_solver="rk4").root.me_solver == "euler"
+
+
+@pytest.mark.area("containers/ssp")
+def test_an_unknown_me_solver_of_the_annotation_is_refused(area_dir):
+    first = Assembly("bouncing.ssp")
+    first.root.me_solver = "rk4"
+    first.write_ssp("solver.ssp")
+    with zipfile.ZipFile("solver.ssp") as source, zipfile.ZipFile("unknown.ssp", "w") as target:
+        for item in source.infolist():
+            data = source.read(item)
+            if item.filename == "SystemStructure.ssd":
+                data = data.replace(b'meSolver="rk4"', b'meSolver="rk45"')
+            target.writestr(item, data)
+    with pytest.raises(AssemblyError, match="unknown ME solver 'rk45'"):
+        Assembly("unknown.ssp")
+
+
 @pytest.mark.parametrize("version", ["1.0", "2.0"])
 def test_the_ts_multiplier_of_a_sub_container_is_linked_through_ssp(data_dir, tmp_path, version):
     """The interface of a sub-container with `ts_multiplier` has its input `container.ts_multiplier`: the parent

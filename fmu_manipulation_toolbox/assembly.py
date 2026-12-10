@@ -1056,7 +1056,7 @@ class Assembly:
                 sdd = SSDParser(zin, extract_folder.name, step_size=self.default_step_size, auto_link=False,
                                 mt=self.default_mt, profiling=self.default_profiling,
                                 auto_input=False, auto_output=False, auto_parameter=False,
-                                mt_threshold=self.default_mt_threshold)
+                                mt_threshold=self.default_mt_threshold, me_solver=self.default_me_solver)
                 self.root = sdd.parse("SystemStructure.ssd")
                 self.root.name = str(self.filename.with_suffix(".fmu"))
             else:
