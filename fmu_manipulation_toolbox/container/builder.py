@@ -27,7 +27,7 @@ from .errors import FMUContainerError
 from .layout import ContainerLayout
 from .rules import AutoWired, ContainerInput, ContainerPort, Link
 from .txt import ClockList, FMUIOList, InvolvedFMU, LocalVariable, Port
-from .types import ALL_TYPES, CONTAINER_TXT_VERSION, MT_THRESHOLD, TIME_BASED_CLOCKS
+from .types import ALL_TYPES, CONTAINER_TXT_VERSION, ME_SOLVER, ME_SOLVERS, MT_THRESHOLD, TIME_BASED_CLOCKS
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
 
@@ -766,7 +766,7 @@ class FMUContainer:
 
     def make_fmu(self, fmu_filename: str | Path, step_size: float | None = None, debug=False, mt=False,
                  profiling=False, sequential=False, ts_multiplier=False, datalog=False,
-                 mt_threshold: float = MT_THRESHOLD):
+                 mt_threshold: float = MT_THRESHOLD, me_solver: str = ME_SOLVER):
         """Build the FMU Container archive.
 
         Generates the `modelDescription.xml`, the `container.txt` runtime
@@ -784,9 +784,13 @@ class FMUContainer:
             datalog (bool): Generate a datalog configuration.
             mt_threshold (float): Multithreaded mode: the embedded FMUs whose mean step takes at least this
                 duration, in seconds, get a worker thread (see `MT_THRESHOLD`).
+            me_solver (str): Default solver of the Model-Exchange FMUs, `"euler"` or `"rk4"` (see `ME_SOLVERS`):
+                the start value of the parameter `container.solver`. Without Model-Exchange FMU, it is ignored.
         """
         if mt_threshold < 0:
             raise FMUContainerError(f"The threshold of the multithreaded mode cannot be negative: {mt_threshold}.")
+        if me_solver not in ME_SOLVERS:
+            raise FMUContainerError(f"Unknown ME solver '{me_solver}': {', '.join(ME_SOLVERS)}.")
         if isinstance(fmu_filename, str):
             fmu_filename = Path(fmu_filename)
 
@@ -813,9 +817,11 @@ class FMUContainer:
                                           nb_profiling=len(self.involved_fmu) if profiling else 0,
                                           fmi_version=self.fmi_version)
 
-        self.make_fmu_xml(base_directory / "modelDescription.xml", step_size, profiling, ts_multiplier, layout)
+        self.make_fmu_xml(base_directory / "modelDescription.xml", step_size, profiling, ts_multiplier, layout,
+                          me_solver=me_solver)
         with open(resources_directory / "container.txt", "w", encoding=ENCODING) as txt_file:
-            self.make_fmu_txt(txt_file, step_size, mt, profiling, sequential, layout, mt_threshold=mt_threshold)
+            self.make_fmu_txt(txt_file, step_size, mt, profiling, sequential, layout, mt_threshold=mt_threshold,
+                              me_solver=me_solver)
 
         if datalog:
             with open(resources_directory / "datalog.txt", "w", encoding=ENCODING) as datalog_file:
@@ -828,7 +834,7 @@ class FMUContainer:
             self.make_fmu_cleanup(base_directory)
 
     def make_fmu_xml(self, xml_filename: Path, step_size: float, profiling: bool, ts_multiplier: bool,
-                     layout: ContainerLayout):
+                     layout: ContainerLayout, me_solver: str = ME_SOLVER):
         """Build the container `modelDescription.xml` and write it (UTF-8, see `ModelDescription.save`).
 
         The document is built as an ElementTree, so that names and descriptions
@@ -951,13 +957,15 @@ class FMUContainer:
 
         vr_solver = layout.solver
         if self.have_me:
+            # Read once by the runtime, at the end of the initialization: a fixed parameter.
             logger.debug(f"Value reference of the solver configuration: {vr_solver}.")
             port = EmbeddedFMUPort("integer32", {"valueReference": vr_solver,
                                                  "name": "container.solver",
-                                                 "causality": "input",
-                                                 "description": "0:Euler, 1: RK4",
-                                                 "variability": "discrete",
-                                                 "start": 0,
+                                                 "causality": "parameter",
+                                                 "description": "ME solver: 0 = euler, 1 = rk4 (read at "
+                                                                "initialization)",
+                                                 "variability": "fixed",
+                                                 "start": ME_SOLVERS[me_solver],
                                                  "initial": "exact"})
             add_variable(port.xml(vr_solver, fmi_version=self.fmi_version))
 
@@ -1154,11 +1162,11 @@ class FMUContainer:
                            f"but their intervals and shifts differ.")
 
     def make_fmu_txt(self, txt_file, step_size: float, mt: bool, profiling: bool, sequential: bool,
-                     layout: ContainerLayout, mt_threshold: float = MT_THRESHOLD):
+                     layout: ContainerLayout, mt_threshold: float = MT_THRESHOLD, me_solver: str = ME_SOLVER):
         print(f"# Version {CONTAINER_TXT_VERSION}", file=txt_file)
-        print("# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US>", file=txt_file)
+        print("# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>", file=txt_file)
         flags = [str(int(bool(flag))) for flag in (mt, profiling, sequential)]
-        print(" ".join(flags + [str(round(mt_threshold * 1e6))]), file=txt_file)
+        print(" ".join(flags + [str(round(mt_threshold * 1e6)), str(ME_SOLVERS[me_solver])]), file=txt_file)
 
         print("# Internal time step in seconds", file=txt_file)
         print(f"{step_size}", file=txt_file)

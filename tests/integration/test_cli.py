@@ -66,7 +66,8 @@ def test_fmucontainer_mt_threshold(area_dir):
                 "0.002", "-debug"]
     fmucontainer()
     lines = Path("cli-bouncing/resources/container.txt").read_text().splitlines()
-    assert lines[lines.index("# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US>") + 1] == "1 0 0 2000"
+    flags = "# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>"
+    assert lines[lines.index(flags) + 1] == "1 0 0 2000 0"
 
 
 @pytest.mark.area("containers/arch")

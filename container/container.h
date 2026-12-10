@@ -12,7 +12,7 @@ extern "C" {
 
 /* Format version of container.txt: the only one read by the runtime. Must be equal to CONTAINER_TXT_VERSION of
  * fmu_manipulation_toolbox/container/types.py. */
-#define CONTAINER_TXT_VERSION		10
+#define CONTAINER_TXT_VERSION		11
 
 /* Multi-thread mode: internal steps of the warm-up, run in the mono-thread parallel mode while the fmuDoStep of each
  * Co-Simulation FMU is timed; then the FMUs whose mean is at least the threshold (<MT_THRESHOLD_US> of container.txt) are
@@ -221,6 +221,7 @@ typedef struct container_s {
 
 	bool						mt;						/* true if FMUs are executed in parallel */
 	unsigned long				mt_threshold_us;		/* us: a CS FMU whose mean fmuDoStep is at least this is heavy */
+	int							me_solver;				/* default of container.solver: 0 Euler, 1 RK4 (ME FMUs) */
 	unsigned int				mt_warmup;				/* internal steps of the warm-up left (mt) */
 	bool						cancel;					/* set once to stop all FMU worker threads */
 

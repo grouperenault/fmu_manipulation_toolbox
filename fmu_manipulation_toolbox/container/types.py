@@ -8,12 +8,17 @@ sections in the order of `ALL_TYPES`, and every value of `CONVERSION_FUNCTION` i
 
 #: Format version of `container.txt`, written in its `# Version <N>` header. The C runtime only reads this version
 #: (`CONTAINER_TXT_VERSION` of `container/container.h`, which must be equal).
-CONTAINER_TXT_VERSION = 10
+CONTAINER_TXT_VERSION = 11
 
 #: Multi-thread mode: an embedded Co-Simulation FMU whose mean `doStep` (measured by the runtime over the first
 #: internal steps) takes at least this duration, in seconds, is stepped by a worker thread; the others by the main
 #: thread. Written on the flags line of `container.txt` in microseconds (an integer).
 MT_THRESHOLD = 50e-6
+
+#: Fixed-step solvers of the Model-Exchange FMUs (option `me_solver`), by their value in `container.txt` (flags line)
+#: and in the parameter `container.solver` of the container. The first one is the default.
+ME_SOLVERS = {"euler": 0, "rk4": 1}
+ME_SOLVER = "euler"
 
 #: Container types, in the order of the sections of `container.txt`. The index of a type is also stored in the
 #: upper byte of the value references of the container (see `ValueReferenceTable`).

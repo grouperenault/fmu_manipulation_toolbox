@@ -75,17 +75,18 @@ refused when the container is instantiated, with one of the errors:
 | 8 | 2.1 | Importer clocks: all the time-based clocks, with `<VARIABILITY> <INTERVAL> <SHIFT>` |
 | 9 | 2.1 | `<has_configuration_mode>` of each embedded FMU (CS and ME lines); start values `<RESET>=2` of the structural parameters, set in Configuration Mode (FMI-LS-XCP) |
 | 10 | 2.1 | `<MT_THRESHOLD_US>` on the flags line: the hybrid multi-thread mode |
+| 11 | 2.1 | `<ME_SOLVER>` on the flags line: the default solver of the Model-Exchange FMUs (option `me_solver`) |
 
 ---
 
 ## 2. Container Flags
 
 ```
-# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US>
-<MT> <Profiling> <Sequential> <MT_THRESHOLD_US>
+# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+<MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
 ```
 
-Three integer flags (0 or 1) and an integer:
+Three integer flags (0 or 1) and two integers:
 
 | Flag | Meaning |
 |------|---------|
@@ -93,6 +94,7 @@ Three integer flags (0 or 1) and an integer:
 | `Profiling` | Enable profiling (RT ratio outputs per FMU) |
 | `Sequential` | Use sequential scheduling (each FMU computes one after another with immediate output propagation) |
 | `MT_THRESHOLD_US` | Microseconds (`50` by default; the API and the CLI give seconds, rounded to the µs): with `MT=1`, a Co-Simulation FMU whose mean `doStep` over the first `MT_WARMUP` (20) internal steps takes at least this duration is stepped by a worker thread |
+| `ME_SOLVER` | Default solver of the Model-Exchange FMUs: `0` forward Euler, `1` RK4 (option `me_solver`, `"euler"` or `"rk4"`). It is the initial value of the reserved `integer32` local of the solver, i.e. of the parameter `container.solver`, which the importer (or a parent container) can set before the end of the initialization. Any other value is refused when the configuration is read |
 
 **Execution mode logic** (C runtime):
 - If `Sequential=1`: sequential mode (set inputs → doStep → get outputs per FMU, in order)
@@ -108,6 +110,7 @@ Three integer flags (0 or 1) and an integer:
 - **Version 0/1**: The MT flag and profiling flag were on separate lines.
 - **Version ≥ 2**: All three flags are on a single space-separated line.
 - **Version ≥ 10**: `<MT_THRESHOLD_US>` follows the three flags.
+- **Version ≥ 11**: `<ME_SOLVER>` follows `<MT_THRESHOLD_US>`.
 
 ---
 
@@ -261,7 +264,8 @@ Lines come in this order for each type: reserved slots, container inputs, contai
 - `real64`: `time`, `0 1 1 -1 0`; with profiling, one entry per embedded FMU, `<VR> 1 1 -2 <offset>`
   (value references 1 to n, offsets 1 to n).
 - `integer32`: `container.ts_multiplier`, `100663296 1 1 -1 0` (`6 << 24`), then the ME solver,
-  `100663297 1 1 -1 1` (version ≥ 6). Both are always present, even when the container does not expose them.
+  `100663297 1 1 -1 1` (version ≥ 6), initialized with `<ME_SOLVER>` (version ≥ 11). Both are always present, even
+  when the container does not expose them.
 
 ### Version differences
 
@@ -561,4 +565,6 @@ In `real64`: `0` is the time, `2` and `3` the container outputs (`position1` of 
 | 7 | 2.0b2 | Reset trigger of each embedded FMU after its conversion table. Initialization order of the embedded FMUs. |
 | 8 | 2.1 | Importer clocks: all the time-based clocks. |
 | 9 | 2.1 | `<has_configuration_mode>` of each embedded FMU; start values of Configuration Mode (`<RESET>=2`). |
+| 10 | 2.1 | `<MT_THRESHOLD_US>` on the flags line (hybrid multi-thread mode). |
+| 11 | 2.1 | `<ME_SOLVER>` on the flags line (default solver of the ME FMUs). |
 
