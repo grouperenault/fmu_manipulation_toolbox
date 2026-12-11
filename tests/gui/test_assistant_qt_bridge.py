@@ -126,10 +126,11 @@ def test_build_a_container_through_mcp(mcp_server, data_dir, tmp_path):
                                                 "from_port": "velocity",
                                                 "to_fmu": "bb_position.fmu",
                                                 "to_port": "velocity"}]})
-            await client.call_tool("set_container_options", {"options": {"step_size": 0.01}})
+            await client.call_tool("set_container_options", {"options": {"step_size": 0.01, "me_solver": "rk4"}})
 
             assembly = (await client.call_tool("get_assembly_json", {})).data
             assert assembly["step_size"] == 0.01
+            assert assembly["me_solver"] == "rk4"
             # NOTE: the assembly description references FMUs by *path*, while
             # the tools designate them by *name*. Compare on base names.
             assert sorted(Path(fmu).name for fmu in assembly["fmu"]) == [
@@ -146,7 +147,9 @@ def test_build_a_container_through_mcp(mcp_server, data_dir, tmp_path):
     # with a 0-byte modelDescription.xml.
     with zipfile.ZipFile(destination) as archive:
         descriptor = archive.read("modelDescription.xml").decode("utf-8", "replace")
+        flags = archive.read("resources/container.txt").decode("utf-8").splitlines()[2]
     assert 'fmiVersion="2.0"' in descriptor
+    assert flags.split()[-1] == "1"     # me_solver = rk4
 
 
 def test_inspecting_a_file_reads_the_real_descriptor(mcp_server, data_dir):

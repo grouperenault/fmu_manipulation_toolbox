@@ -658,6 +658,7 @@ When a container is selected in the tree view, the detail panel shows its config
 | `mt_threshold` | number | Multi-threading: mean step, in seconds, from which an FMU gets a thread (`5e-05` by default, see [Multi-Threading](multi-threading.md)) |
 | `ts_multiplier` | checkbox | Add a `TS_MULTIPLIER` input for dynamic step size control |
 | `reset_ports` | checkbox | Add a reset input to each FMU of the container (see [Reset of Embedded FMUs](container-reset.md)) |
+| `me_solver` | combo box | Solver of the Model-Exchange FMUs of the container: `euler` (default) or `rk4` (see [Choice of the solver](container.md#choice-of-the-solver)) |
 
 ### The `configuration` Node
 

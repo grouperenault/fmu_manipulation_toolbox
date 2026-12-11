@@ -124,3 +124,18 @@ def test_layout_by_simulink_and_default_sizes(ball):
         script.index("Simulink.BlockDiagram.arrangeSystem(model);")
     assert "restore_default_sizes(model);" in script
     assert "\nfunction restore_default_sizes(system)\n" in script
+
+
+def test_the_solver_is_written_with_model_exchange_fmus(data_dir):
+    assembly = Assembly(fmu_directory=data_dir / "me")
+    root = AssemblyNode("bouncing.fmu", step_size=0.01, auto_link=False, auto_input=False, auto_output=False,
+                        me_solver="rk4")
+    root.add_fmu("position_me.fmu")
+    root.add_fmu("velocity_me.fmu")
+    root.add_link("velocity_me.fmu", "velocity", "position_me.fmu", "velocity")
+    assembly.root = root
+    assert "'BlockReduction', 'off', 'Solver', 'ode4'" in _script(assembly)
+
+
+def test_no_solver_is_written_without_model_exchange_fmu(ball):
+    assert "'Solver'" not in _script(Assembly("bouncing.csv", fmu_directory=ball))

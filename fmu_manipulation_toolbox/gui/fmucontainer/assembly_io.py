@@ -86,6 +86,7 @@ class AssemblyIOMixin:
             step_size=assembly_node.step_size or "",
             mt=assembly_node.mt,
             mt_threshold=assembly_node.mt_threshold,
+            me_solver=assembly_node.me_solver,
             profiling=assembly_node.profiling,
             sequential=assembly_node.sequential,
             auto_link=assembly_node.auto_link,

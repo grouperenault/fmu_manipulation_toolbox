@@ -41,8 +41,12 @@ CONTAINER_OPTION_TYPES: dict[str, tuple[type, ...]] = {
     "mt": (bool,), "mt_threshold": (float, int), "profiling": (bool,), "sequential": (bool,),
     "auto_link": (bool,), "auto_input": (bool,), "auto_output": (bool,),
     "auto_parameter": (bool,), "auto_local": (bool,),
-    "ts_multiplier": (bool,), "reset_ports": (bool,),
+    "ts_multiplier": (bool,), "reset_ports": (bool,), "me_solver": (str,),
 }
+
+#: Values of the option `me_solver`: the keys of `ME_SOLVERS` (`container/types.py`), listed here so that this module
+#: does not load the core modules (a test checks that they match).
+ME_SOLVER_VALUES = ("euler", "rk4")
 
 #: Sections of a container that `get_assembly_json` can page through.
 AssemblySection = Literal["input", "output", "link", "start", "drop"]
@@ -264,6 +268,8 @@ class Toolbox:
                 raise ValueError(f"Option 'step_size' must be positive, got {value}.")
             if name == "mt_threshold" and value < 0:
                 raise ValueError(f"Option 'mt_threshold' cannot be negative, got {value}.")
+            if name == "me_solver" and value not in ME_SOLVER_VALUES:
+                raise ValueError(f"Option 'me_solver' expects {' or '.join(ME_SOLVER_VALUES)}, got {value!r}.")
         return self.bridge.set_container_options(dict(options))
 
     def get_assembly_json(self, node: str | None = None, section: AssemblySection | None = None,

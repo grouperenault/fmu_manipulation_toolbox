@@ -55,3 +55,10 @@ def test_write_with_unsupported_extension_raises(tmp_path):
         assembly.write("output.txt")
     assert "format unsupported" in str(exc.value)
 
+
+
+def test_json_with_an_unknown_me_solver_raises(tmp_path):
+    (tmp_path / "solver.json").write_text('{"name": "solver.fmu", "me_solver": "rk45"}')
+    with pytest.raises(AssemblyError) as exc:
+        Assembly("solver.json", fmu_directory=tmp_path)
+    assert str(exc.value) == "Unknown ME solver 'rk45': euler, rk4."

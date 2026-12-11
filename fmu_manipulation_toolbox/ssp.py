@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .assembly import ArchitectureWire, AssemblyError, AssemblyNode, instance_name
-from .container.types import MT_THRESHOLD
+from .container.types import ME_SOLVER, ME_SOLVERS, MT_THRESHOLD
 from .model_description import ModelDescription, ModelDescriptionError, ModelVariable
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
@@ -511,6 +511,7 @@ class SSDParser:
             if attrs.get("formatVersion", CONTAINER_FORMAT_VERSION) != CONTAINER_FORMAT_VERSION:
                 logger.warning(f"'{self.ssd_filename}': options annotation of '{node.name}' in format "
                                f"{attrs.get('formatVersion')}: read as format {CONTAINER_FORMAT_VERSION}.")
+            node.me_solver = ME_SOLVER  # written only when it is not the default (D7 of the plan me_solver_option)
             for option, attribute in CONTAINER_OPTIONS.items():
                 if attribute not in attrs:
                     continue
@@ -521,6 +522,11 @@ class SSDParser:
                     except ValueError:
                         logger.warning(f"'{self.ssd_filename}': {option.replace('_', ' ')} '{value}' of '{node.name}' "
                                        f"is not a number.")
+                elif option == "me_solver":
+                    if value not in ME_SOLVERS:
+                        raise AssemblyError(f"'{self.ssd_filename}': unknown ME solver '{value}' of '{node.name}': "
+                                            f"{', '.join(ME_SOLVERS)}.")
+                    node.me_solver = value
                 else:
                     setattr(node, option, value == "true")
             logger.info(f"'{self.ssd_filename}': options of '{node.name}' read from the SSP file (they prevail over "
@@ -803,7 +809,7 @@ CONTAINER_FORMAT_VERSION = "1"
 CONTAINER_OPTIONS = {"step_size": "stepSize", "mt": "mt", "profiling": "profiling", "sequential": "sequential",
                      "auto_link": "autoLink", "auto_input": "autoInput", "auto_output": "autoOutput",
                      "auto_parameter": "autoParameter", "auto_local": "autoLocal", "ts_multiplier": "tsMultiplier",
-                     "reset_ports": "resetPorts", "mt_threshold": "mtThreshold"}
+                     "reset_ports": "resetPorts", "mt_threshold": "mtThreshold", "me_solver": "meSolver"}
 
 #: SSP 1.0 knows the FMI-2 types only.
 SSP1_TYPES = {"Float32": "Real", "Float64": "Real", "Int8": "Integer", "UInt8": "Integer", "Int16": "Integer",
@@ -1155,6 +1161,9 @@ class SSPWriter:
             elif option == "mt_threshold":
                 if value != MT_THRESHOLD:       # written when it is not the default, as in the JSON
                     attrs[attribute] = repr(float(value))
+            elif option == "me_solver":
+                if value != ME_SOLVER:          # written when it is not the default, as in the JSON
+                    attrs[attribute] = value
             else:
                 attrs[attribute] = "true" if value else "false"
         container = ET.SubElement(annotation, f"{{{CONTAINER_NAMESPACE}}}Container", attrs)

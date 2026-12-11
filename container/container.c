@@ -964,7 +964,7 @@ fmu_status_t container_reset(container_t* container) {
 
     /* Reserved variables, as set by config_container() (config.c) */
     container->integers32.locals[0] = 1;                /* Default: TS multiplier */
-    container->integers32.locals[1] = 0;                /* Default: solver config (euler) */
+    container->integers32.locals[1] = container->me_solver; /* Default: solver config (me_solver) */
 
     /* Values set by the importer */
     cache_reset(container);

@@ -7,8 +7,10 @@ libm, fused multiply-add), so the comparison allows a tolerance far above the ro
 machine (see `tools/bench_container.py`). `Feedthrough.fmu` (FMI-3) and `VanDerPol.fmu` have binaries for every
 platform; the FMI-2 `Feedthrough.fmu` is compiled for the host.
 """
+import logging
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +18,9 @@ import pytest
 
 from _helpers.archive import read_entry, rewrite_fmu
 from _helpers.simulation import simulate
+from fmu_manipulation_toolbox.assembly import Assembly, AssemblyNode
 from fmu_manipulation_toolbox.container import FMUContainer
+from fmu_manipulation_toolbox.model_description import ModelDescription
 
 pytestmark = [pytest.mark.integration, pytest.mark.needs_fmpy, pytest.mark.needs_container,
               pytest.mark.area("containers/perf")]
@@ -122,10 +126,9 @@ def test_me_uncoupled(fmus):
     _assert_results("uncoupled", ["x0", "x1"])
 
 
-@pytest.mark.parametrize("solver", [0, 1], ids=["euler", "rk4"])
-def test_me_coupled(fmus, solver):
-    """Case C: Model-Exchange FMUs coupled in chain (point 2: targeted sweep)."""
-    container = FMUContainer("coupled", ".", fmi_version=3)
+def _coupled(name: str, **options):
+    """Model-Exchange FMUs coupled in chain, built as `<name>.fmu` with the options of `make_fmu`."""
+    container = FMUContainer(name, ".", fmi_version=3)
     container.get_fmu("VanDerPolME.fmu")
     container.get_fmu("FeedthroughME.fmu")
     container.get_fmu("FeedthroughME.fmu", name="FeedthroughME-1.fmu")
@@ -137,8 +140,79 @@ def test_me_coupled(fmus, solver):
                        "Float32_continuous_input")
     container.add_output("FeedthroughME-1.fmu", "Float64_continuous_output", "y")
     container.add_output("FeedthroughME-1.fmu", "Float32_continuous_output", "z")
-    container.make_fmu("coupled.fmu", step_size=0.001)
+    container.make_fmu(f"{name}.fmu", step_size=0.001, **options)
+
+
+@pytest.mark.parametrize("solver", [0, 1], ids=["euler", "rk4"])
+def test_me_coupled(fmus, solver):
+    """Case C: Model-Exchange FMUs coupled in chain (point 2: targeted sweep), the solver set by the importer."""
+    _coupled("coupled")
     _assert_results("coupled", ["y", "z"], start_values={"container.solver": solver}, case=f"coupled-{solver}")
+
+
+def test_me_solver_is_the_default_of_the_container(fmus):
+    """`me_solver="rk4"`: RK4 without any start value of the importer (`container.txt` carries it)."""
+    _coupled("coupled", me_solver="rk4")
+    _assert_results("coupled", ["y", "z"], case="coupled-1")
+
+
+def test_me_solver_of_an_assembly_node(fmus):
+    """`me_solver` of an `AssemblyNode` (the JSON option) reaches the built container."""
+    node = AssemblyNode("coupled.fmu", step_size=0.001, auto_link=False, auto_input=False, auto_output=False,
+                        me_solver="rk4")
+    node.add_fmu("VanDerPolME.fmu")
+    node.add_fmu("FeedthroughME.fmu")
+    node.add_fmu("FeedthroughME-1.fmu", "FeedthroughME.fmu")
+    node.add_link("VanDerPolME.fmu", "x0", "FeedthroughME.fmu", "Float64_continuous_input")
+    node.add_link("VanDerPolME.fmu", "x1", "FeedthroughME.fmu", "Float32_continuous_input")
+    node.add_link("FeedthroughME.fmu", "Float64_continuous_output", "FeedthroughME-1.fmu", "Float64_continuous_input")
+    node.add_link("FeedthroughME.fmu", "Float32_continuous_output", "FeedthroughME-1.fmu", "Float32_continuous_input")
+    node.add_output("FeedthroughME-1.fmu", "Float64_continuous_output", "y")
+    node.add_output("FeedthroughME-1.fmu", "Float32_continuous_output", "z")
+    assembly = Assembly(fmu_directory=Path(".").resolve())
+    assembly.root = node
+    assembly.make_fmu(fmi_version=3)
+    _assert_results("coupled", ["y", "z"], case="coupled-1")
+
+
+def test_the_importer_overrides_me_solver(fmus):
+    """The parameter `container.solver` set by the importer before the initialization prevails over `me_solver`."""
+    _coupled("coupled", me_solver="rk4")
+    _assert_results("coupled", ["y", "z"], start_values={"container.solver": 0}, case="coupled-0")
+
+
+@pytest.mark.parametrize("me_solver, start", [("euler", "0"), ("rk4", "1")])
+def test_container_solver_is_a_fixed_parameter(fmus, me_solver, start):
+    _coupled("coupled", me_solver=me_solver)
+    with zipfile.ZipFile("coupled.fmu") as fmu:
+        description = ModelDescription.load(fmu.read("modelDescription.xml"))
+        flags = fmu.read("resources/container.txt").decode().splitlines()[2]
+    solver = next(variable for variable in description.variables() if variable.get("name") == "container.solver")
+    assert (solver.get("causality"), solver.get("variability"), solver.get("initial"), solver.get("start")) == \
+        ("parameter", "fixed", "exact", start)
+    assert flags.split()[-1] == start
+
+
+def test_a_parent_sets_the_solver_of_a_sub_container(fmus, caplog):
+    """A start value of the parent on `container.solver` of a sub-container selects its solver, and the parameter
+    left unset by a parent is not reported as an unconnected input."""
+    for name, start in (("rk4", 1), ("plain", None)):
+        inner = AssemblyNode("inner.fmu", step_size=0.001, auto_link=False, auto_input=False, auto_output=False)
+        inner.add_fmu("VanDerPolME.fmu")
+        inner.add_output("VanDerPolME.fmu", "x0", "x0")
+        assembly = Assembly(fmu_directory=Path(".").resolve())
+        root = AssemblyNode(f"{name}.fmu", step_size=0.001, auto_link=False, auto_input=False, auto_output=False)
+        root.add_sub_node(inner)
+        root.add_output("inner.fmu", "x0", "x0")
+        if start is not None:
+            root.add_start_value("inner.fmu", "container.solver", start)
+        assembly.root = root
+        with caplog.at_level(logging.INFO):
+            assembly.make_fmu(filename=f"{name}.fmu")
+
+    assert "inner.fmu: Solver configured to use the RK4 integrator." in _debug_messages("rk4")
+    assert "inner.fmu: Solver configured to use the Euler integrator." in _debug_messages("plain")
+    assert "container.solver' is not connected" not in caplog.text
 
 
 def test_me_fed_by_cs(fmus):

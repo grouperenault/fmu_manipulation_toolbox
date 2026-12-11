@@ -179,7 +179,7 @@ def _call_error(tool, arguments, tmp_path=None) -> str:
 @pytest.mark.parametrize("tool, arguments, expected", [
     ("set_container_options", {"options": {"stepsize": 1}},
      "unknown option 'stepsize' (allowed: auto_input, auto_link, auto_local, auto_output, auto_parameter, "
-     "mt, mt_threshold, profiling, reset_ports, sequential, step_size, ts_multiplier)"),
+     "me_solver, mt, mt_threshold, profiling, reset_ports, sequential, step_size, ts_multiplier)"),
     ("set_container_options", {"options": {"step_size": -1}},
      "'options.step_size': Input should be greater than 0 (got -1)"),
     ("save_as_fmu", {"path": "out.fmu", "fmi_version": 7}, "'fmi_version': Input should be 2 or 3 (got 7)"),
@@ -295,7 +295,7 @@ def test_container_options_advertise_their_keys():
 
     assert set(options["properties"]) == {
         "step_size", "mt", "mt_threshold", "profiling", "sequential", "auto_link", "auto_input",
-        "auto_output", "auto_parameter", "auto_local", "ts_multiplier", "reset_ports",
+        "auto_output", "auto_parameter", "auto_local", "ts_multiplier", "reset_ports", "me_solver",
     }
     assert options["additionalProperties"] is False
     assert all(field.get("description") for field in options["properties"].values())
@@ -309,6 +309,24 @@ def test_container_options_only_forward_what_was_provided():
 
     assert ("set_container_options", {"step_size": 0.01}) in bridge.calls
     assert bridge.options["mt"] is False  # untouched
+
+
+def test_container_options_reject_an_unknown_me_solver():
+    with pytest.raises(ToolError, match="me_solver"):
+        call_tool(FakeBridge(), "set_container_options", {"options": {"me_solver": "rk45"}})
+
+
+def test_container_options_forward_the_me_solver():
+    bridge = FakeBridge()
+    bridge.options["me_solver"] = "euler"
+    call_tool(bridge, "set_container_options", {"options": {"me_solver": "rk4"}})
+    assert ("set_container_options", {"me_solver": "rk4"}) in bridge.calls
+
+
+def test_the_me_solver_values_of_the_tools_are_those_of_the_container():
+    from fmu_manipulation_toolbox.assistant.tools import ME_SOLVER_VALUES
+    from fmu_manipulation_toolbox.container.types import ME_SOLVERS
+    assert ME_SOLVER_VALUES == tuple(ME_SOLVERS)
 
 
 def test_container_options_reject_a_negative_mt_threshold():

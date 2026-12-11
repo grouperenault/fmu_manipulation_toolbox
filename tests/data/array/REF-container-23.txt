@@ -1,6 +1,6 @@
-# Version 10
-# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US>
-0 0 0 50
+# Version 11
+# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+0 0 0 50 0
 # Internal time step in seconds
 0.1
 # NB of embedded FMU's

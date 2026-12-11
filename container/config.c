@@ -76,21 +76,26 @@ static int config_read_version(file_t* file) {
 
 
 /*
- * # Container flags <MT> <Profiling> <Sequential>
- * 1 0 0 
+ * # Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+ * 1 0 0 50 0
  */
 static int config_read_flags(container_t* container, file_t* file) {
     const logger_t *logger = &container->logger;
-    int mt, sequential;
+    int mt, sequential, me_solver;
     long threshold_us;
 
     CONFIG_GETLINE;
-    if (sscanf(file->line, "%d %d %d %ld", &mt, &container->profiling, &sequential, &threshold_us) < 4 ||
-        threshold_us < 0) {
-        CONFIG_ERROR("Cannot read container flags (<MT> <Profiling> <Sequential> <MT_THRESHOLD_US>).");
+    if (sscanf(file->line, "%d %d %d %ld %d", &mt, &container->profiling, &sequential, &threshold_us,
+               &me_solver) < 5 || threshold_us < 0) {
+        CONFIG_ERROR("Cannot read container flags (<MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>).");
+        return -1;
+    }
+    if (me_solver != 0 && me_solver != 1) {
+        CONFIG_ERROR("Unknown ME solver %d in the container flags (0: Euler, 1: RK4).", me_solver);
         return -1;
     }
     container->mt_threshold_us = (unsigned long)threshold_us;
+    container->me_solver = me_solver;
     container_set_mode(container, sequential, mt);
 
     if (container->profiling)
@@ -1177,7 +1182,7 @@ int config_container(container_t* container, const char* resource_location) {
     }
 
     container->integers32.locals[0] = 1;                /* Default: TS multiplier */
-    container->integers32.locals[1] = 0;                /* Default: solver config (euler) */
+    container->integers32.locals[1] = container->me_solver; /* Default: solver config (me_solver) */
     container->next_step = container->time_step; /* Default: no next event time */
     container->time = container->start_time;
     

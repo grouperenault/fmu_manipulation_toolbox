@@ -268,6 +268,12 @@ def test_the_threshold_of_the_multithreaded_mode_reaches_the_assembly(loaded):
     assert loaded.get_assembly_json()["mt_threshold"] == 0.002
 
 
+def test_the_me_solver_reaches_the_assembly(loaded):
+    assert "me_solver" not in loaded.get_assembly_json()     # the default is not written
+    loaded.set_container_options({"me_solver": "rk4"})
+    assert loaded.get_assembly_json()["me_solver"] == "rk4"
+
+
 # --------------------------------------------------------------------------- #
 #                               export / build                                 #
 # --------------------------------------------------------------------------- #

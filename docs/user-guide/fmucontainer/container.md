@@ -199,6 +199,7 @@ The `fmucontainer` command supports the following options:
 | `-fmi {2\|3}`                       | `2`            | FMI version for the container interface. Only `2` or `3` is supported.                                                                                                                                                               |
 | `-mt`                               | off            | Enable multi-threaded mode: the embedded FMUs whose step is long enough run on worker threads. See [Multi-Threading](#multi-threading).                                                                                             |
 | `-mt-threshold seconds`             | `5e-05`        | Multi-threaded mode: an embedded FMU gets a thread when its mean `doStep()` takes at least this duration, measured over the first 20 steps.                                                                                       |
+| `-me-solver {euler\|rk4}`           | `euler`        | Solver of the Model-Exchange FMUs of each container that does not give one (`me_solver`); the description prevails. See [Model-Exchange support](#model-exchange-support).                                                          |
 | `-sequential`                       | off            | Use sequential mode to schedule embedded FMUs.                                                                                                                                                                                       |
 | `-profile`                          | off            | Enable profiling mode to monitor `doStep()` performance of each embedded FMU.                                                                                                                                                        |
 | `-vr`                               | off            | Add a `TS_MULTIPLIER` input port to the container, allowing dynamic control of the step size.                                                                                                                                        |
@@ -268,8 +269,10 @@ fmucontainer -container container.json
 ```
 
 The options of a container are keys of its JSON object: `step_size`, `mt`, `profiling`, `sequential`, `auto_link`,
-`auto_input`, `auto_output`, `auto_parameter`, `auto_local`, `ts_multiplier`, `reset_ports`, and `mt_threshold`
-(seconds, see [Multi-Threading](#multi-threading)), written by `-dump` only when it is not the default.
+`auto_input`, `auto_output`, `auto_parameter`, `auto_local`, `ts_multiplier`, `reset_ports`, `mt_threshold`
+(seconds, see [Multi-Threading](#multi-threading)), and `me_solver` (`"euler"` or `"rk4"`, see
+[Model-Exchange support](#model-exchange-support)); `mt_threshold` and `me_solver` are written by `-dump` only when
+they are not the default.
 
 ### Embedding the same FMU several times
 
@@ -419,6 +422,9 @@ The `auto*` options are written `false`, the routing being explicit. When the fi
 annotation **prevail** over those of the command line (a message says so); a file without annotation takes the
 command line.
 
+The attribute `meSolver="rk4"` is written only when `me_solver` is not `euler`: an annotation without it reads
+`euler`.
+
 A sub-container with `tsMultiplier="true"` has the connector `container.ts_multiplier` (an input of type integer) on
 its system: the connection of its parent driving the step multiplier is written like any other, and read back as a
 link to `container.ts_multiplier`.
@@ -511,6 +517,9 @@ Not exported:
 
 - `ts_multiplier`: the export fails;
 - the options `mt`, `mt_threshold`, `profiling` and `sequential`: ignored, with a warning;
+- `me_solver`: when the assembly has Model-Exchange FMUs, the `Solver` of the model is `ode1` (`euler`) or `ode4`
+  (`rk4`). A Simulink model has one solver: the `me_solver` of the root container decides, with a warning naming the
+  sub-containers whose `me_solver` differs. Without Model-Exchange FMU, `Solver` is not set: Simulink chooses;
 - the implicit links and ports (`auto_link`, `auto_input`...): `fmucontainer -simulink` writes the script after the
   build of the container, so they are exported; the Container Builder and `make_simulink` without build export the
   explicit ones only, with a warning. A parameter exposed as an input, or a local variable exposed as an output, has
@@ -627,7 +636,7 @@ The following methods define the container topology:
 | `drop_port(fmu_name, port_name)` | Explicitly ignore an output port |
 | `add_start_value(fmu_name, port_name, value)` | Set a start value for a port of an embedded FMU |
 | `add_implicit_rule(auto_input, auto_output, auto_link, auto_parameter, auto_local)` | Automatically wire unconnected ports |
-| `make_fmu(filename, step_size, mt, profiling, sequential, ts_multiplier, datalog, mt_threshold)` | Build the container FMU |
+| `make_fmu(filename, step_size, mt, profiling, sequential, ts_multiplier, datalog, mt_threshold, me_solver)` | Build the container FMU |
 
 The `make_fmu` method accepts the following parameters:
 
@@ -641,6 +650,7 @@ The `make_fmu` method accepts the following parameters:
 | `profiling` | `False` | Enable profiling |
 | `ts_multiplier` | `False` | Add `TS_MULTIPLIER` input for dynamic step size control |
 | `datalog` | `False` | Log variables into a CSV file |
+| `me_solver` | `"euler"` | Solver of the Model-Exchange FMUs, `"euler"` or `"rk4"` (see [Model-Exchange support](#model-exchange-support)) |
 
 
 # FMI Support
@@ -703,9 +713,9 @@ FMU's and handles their events.
 
 How it works:
 
-- All Model-Exchange FMU's are advanced together by a **built-in fixed-step solver** (forward Euler),
-  using the container's [*time_step*](#how-to-create-an-fmu-container) as the integration step. Keep the
-  step small enough for the dynamics of your ME models.
+- All Model-Exchange FMU's are advanced together by a **built-in fixed-step solver**, using the container's
+  [*time_step*](#how-to-create-an-fmu-container) as the integration step. Keep the step small enough for the
+  dynamics of your ME models. See [Choice of the solver](#choice-of-the-solver).
 - State events (via event indicators) and time events are detected and handled so that the coupled set
   of ME FMU's stays consistent.
 - During the integration, only the couplings between ME FMU's are exchanged at each evaluation of the
@@ -721,6 +731,31 @@ How it works:
 
 No change to the description file (CSV/JSON/SSP) nor to the Python API is required: simply reference a
 Model-Exchange FMU like any other embedded FMU and build the container as usual.
+
+### Choice of the solver
+
+Two fixed-step solvers are available, chosen for each container by the option `me_solver`:
+
+| `me_solver` | Solver | Cost per step | When |
+|---|---|---|---|
+| `euler` (default) | forward Euler | one evaluation of the derivatives | small steps, or slow dynamics |
+| `rk4` | classical Runge-Kutta of order 4 | four evaluations | a larger step for the same accuracy |
+
+The option is given by every description and tool:
+
+| Where | How |
+|---|---|
+| JSON description | `"me_solver": "rk4"` in the object of the container (written only when it is not `euler`) |
+| SSP file | attribute `meSolver="rk4"` of the [options annotation](#ssp-export) |
+| Command line | `-me-solver rk4`: the default of the containers that do not give one |
+| Container Builder | `me_solver` in the parameters of the container (combo box) |
+| AI Assistant | `set_container_options` with `me_solver` |
+| Python API | `AssemblyNode(..., me_solver="rk4")`, or `container.make_fmu("assembly.fmu", me_solver="rk4")` |
+
+A container with Model-Exchange FMUs has the parameter `container.solver` (`integer32`, `0` Euler, `1` RK4, fixed),
+whose start value is the option. The runtime reads it once, at the end of the initialization: the importer, or a
+parent container through a start value on its sub-container, can still choose another solver before; changing it
+during the simulation has no effect. A container without Model-Exchange FMU accepts the option and ignores it.
 
 
 ## Connecting FMI-2 and FMI-3 arrays

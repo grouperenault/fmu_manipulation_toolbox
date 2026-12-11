@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..assembly import Assembly, AssemblyError
 from ..container import FMUContainerError
-from ..container.types import MT_THRESHOLD
+from ..container.types import ME_SOLVER, ME_SOLVERS, MT_THRESHOLD
 from ..version import __version__ as version
 from .utils import ExitCode, close_logger, make_wide, setup_logger
 
@@ -74,6 +74,10 @@ def fmucontainer():
                         help="Multi-Threaded mode: the embedded fmu's whose mean step takes at least this duration get "
                              "a thread, measured over the first steps.")
 
+    parser.add_argument("-me-solver", action="store", dest="me_solver", choices=list(ME_SOLVERS), default=ME_SOLVER,
+                        help="Solver of the Model-Exchange fmu's of each container that does not give one (default: "
+                             f"{ME_SOLVER}).")
+
     parser.add_argument("-profile", action="store_true", dest="profiling", default=False,
                         help="Enable Profiling mode for the generated container.")
 
@@ -116,7 +120,8 @@ def fmucontainer():
                                 default_profiling=config.profiling, fmu_directory=fmu_directory, debug=config.debug,
                                 default_auto_parameter=config.auto_parameter,
                                 default_ts_multiplier=config.ts_multiplier,
-                                default_reset_ports=config.reset_ports, default_mt_threshold=config.mt_threshold)
+                                default_reset_ports=config.reset_ports, default_mt_threshold=config.mt_threshold,
+                                default_me_solver=config.me_solver)
         except FileNotFoundError as e:
             logger.critical(f"Cannot read the file: {e}.")
             close_logger(logger)

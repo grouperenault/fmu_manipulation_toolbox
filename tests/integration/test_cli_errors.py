@@ -233,3 +233,13 @@ def test_fmusplit_missing_file_exits(area_dir, caplog):
     assert exc.value.code == ExitCode.INPUT_UNREADABLE
     assert "Cannot read the file: " in caplog.text
 
+
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_refuses_an_unknown_me_solver(area_dir, capsys):
+    sys.argv = ["fmucontainer", "-container", "cli-bouncing.csv", "-fmu-directory", ".", "-me-solver", "rk45"]
+
+    with pytest.raises(SystemExit) as exc:
+        fmucontainer()
+
+    assert exc.value.code == ExitCode.USAGE_ERROR
+    assert "invalid choice: 'rk45'" in capsys.readouterr().err

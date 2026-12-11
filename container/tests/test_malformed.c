@@ -25,6 +25,9 @@ typedef struct {
 
 static const malformed_case_t cases[] = {
     { "control: valid input added",         52,  "0",          "1\n0 1 3",             1, 1 },
+    { "ME solver: RK4",                     3,   "0 0 0 50 0", "0 0 0 50 1",           1, 1 },
+    { "ME solver: unknown",                 3,   "0 0 0 50 0", "0 0 0 50 2",           0, 1 },
+    { "ME solver: missing",                 3,   "0 0 0 50 0", "0 0 0 50",             0, 1 },
     { "port out of range",                  18,  "0 1 1 -1 0", "5 1 1 -1 0",           0, 1 },
     { "local variable out of range",        18,  "0 1 1 -1 0", "0 1 1 -1 1",           0, 1 },
     { "FMU index out of range",             19,  "1 1 1 0 2",  "1 1 1 1 2",            0, 1 },
