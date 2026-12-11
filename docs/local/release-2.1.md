@@ -206,6 +206,14 @@ Commit message: `Agent skills: confirmation before applying a change, even when 
 
 ### Step 4 — O1: PySide6 6.12.0 (D2, D3)
 
+*Result (11 December 2026), off screen, macOS 27, PySide6 6.12.0 (fresh venv) against the committed screenshots
+(6.11.2, `376ab39b`): every screenshot of `tools/screenshots.py` made again. The check boxes are drawn in every
+item view, checked and unchecked: `fmucontainer-container-details.png` (`mt`, `auto_link`...) and
+`fmucontainer-configuration.png` are identical to the pixel; the Link Assistant shows the same check boxes; the 14
+other differences are rendering details (antialiasing of the text, length of a scroll bar handle). `00d12df9`
+(check boxes of the tables drawn with images) makes the GUI independent of the native style. The 220 tests of
+`tests/gui` pass with 6.12.0. No exclusion in `pyproject.toml`. Left to the user: a look on screen with 6.12.0.*
+
 - Run the GUIs on screen with PySide6 6.12.0 on macOS 27 (FMU Container Builder: Container Details, FMU Details,
   Configuration, Link Assistant; fmutool; FMU Editor): check boxes drawn or not, after `00d12df9`. Record the result
   here.
