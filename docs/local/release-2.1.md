@@ -195,6 +195,8 @@ Commit message: `AI Assistant: add_fmu places the new node at a free spot of the
 
 ### Step 3 — F2: confirmation in the skills (D9)
 
+*Done (11 December 2026) but the check by hand: `fmu-edit` and `fmu-container` wait for an explicit yes, even when the output is named; `test_agent_skills.py` passes; the zips are not committed.*
+
 - `fmu-edit/SKILL.md` and `fmu-container/SKILL.md`: "even when the request names the output file, show the change
   and wait for an explicit yes" (D9); `tests/unit/test_agent_skills.py` if it checks
   their text; `tools/build_skill_zips.py` run again if the zips are committed.
@@ -259,6 +261,8 @@ Commit message: `Screenshot of the launcher with version 2.1`
 - `docs/whats-new.md`: FMI-LS-BUS up to `v1.3.0-rc.1` (O6); `docs/installation.md` if a version of PySide6 is
   excluded.
 - `docs/help/contributing.md`, section *Screenshots of the documentation*: according to D3.
+- `docs/examples/agent-skills-walkthrough.md:277` (*Expect confirmations*): the confirmation is asked even when
+  the request names the output file (D9).
 - `docs/local/ROADMAP.md`: tick the items of Version 2.1.
 - Then move this plan to `docs/local/done`. The tag `V2.1` is made by the user.
 

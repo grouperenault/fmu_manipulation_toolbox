@@ -8,7 +8,9 @@ description: Modify the interface of FMUs (.fmu files) with the FMU Manipulation
 
 Every operation writes a **new** FMU (`output`): the source is never modified.
 It changes the FMU interface, so whatever is connected to the old names breaks:
-confirm the change with the user before applying it.
+show the change (the ports touched, their new names, the output file) and wait
+for an explicit yes before applying it, even when the request already names the
+output file: naming it is not a confirmation.
 
 ## Backend
 
@@ -38,14 +40,15 @@ the `version` printed by `fmutool-agent list-tools`, if any) and upgrade it with
 
 2. **Preview** the ports the operation will touch: `inspect_fmu_file` takes the
    same filters (`causality`, `type`, `variability`) as `apply_operation`, plus
-   `name_pattern` for the name. Show them to the user.
+   `name_pattern` for the name. Show them to the user, with the new names and
+   the output file, and wait for a yes.
 
    ```bash
    fmutool-agent check_fmu --args '{"path": "model.fmu"}'
    fmutool-agent inspect_fmu_file --args '{"path": "model.fmu", "causality": ["parameter"], "variability": ["tunable"]}'
    ```
 
-3. **Apply** one of:
+3. **Apply**, once the user said yes, one of:
 
    - **Rename** with a mapping; an **empty** new name **removes** the port.
 
