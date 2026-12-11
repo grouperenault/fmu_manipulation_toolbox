@@ -279,6 +279,8 @@ Commit message: `Screenshot of the launcher with version 2.1`
 
 ### Step 10 — LinkedIn PDF (O5, D7) — no commit in the toolbox
 
+*Done (11 December 2026): 7 slides and their PDF in `release-2.1/linkedin/`, commit `23c5688` of `fmu_manipulation_communication`. No slide for the Simulink export (alpha), decided by the user.*
+
 - `python tools/make_carousel.py --linkedin --out ~/Devel/fmu_manipulation_communication/release-2.1/linkedin`
   (needs `pip install segno`); committed there.
 
