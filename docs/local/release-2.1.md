@@ -251,7 +251,12 @@ Commit message: `Doc: features merged after the audit of 16 November 2026; scree
 
 ### Step 7 — Pre-release `V2.1rc1` (D11)
 
-- Tag `V2.1rc1` by the user (`tools/check_release_tag.py`), package checked on TestPyPI / PyPI as for `V2.1a2`.
+- Tag `V2.1rc1` by the user, checked by `python tools/check_release_tag.py V2.1rc1` on the tag checked out
+  (`--no-scm`: the name only); the release workflow checks it again and publishes on PyPI (not TestPyPI); the
+  package checked with `pip install --pre "fmu-manipulation-toolbox==2.1rc1"`.
+
+*In progress (11 December 2026): `V2.1rc1` tagged by the user on `8826b1eb` (merge of `release/2.1` into
+`integration`), release workflow running.*
 - Fixes found on the rc: one commit each, before step 8.
 
 ### Step 8 — Minimum version 2.1 (O3, D5)
