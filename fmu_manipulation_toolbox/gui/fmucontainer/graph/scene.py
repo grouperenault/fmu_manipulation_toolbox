@@ -71,6 +71,16 @@ class NodeGraphScene(QGraphicsScene):
         self.node_added.emit(node)
         return node
 
+    def free_position(self, gap: float = 80) -> QPointF:
+        """Position of a node added without one, so that the nodes do not pile up: `gap` right of the right-most
+        FMU node (its port labels included), at the top of the FMU nodes; `(0, 0)` when the scene has none."""
+        nodes = self.fmu_nodes()
+        if not nodes:
+            return QPointF(0, 0)
+        right = max(node.mapRectToScene(node.boundingRect() | node.childrenBoundingRect()).right() for node in nodes)
+        top = min(node.y() for node in nodes)
+        return QPointF(right + gap, top)
+
     def free_name(self, name: str, ignored: NodeItem | None = None) -> str:
         """`name`, or the first free instance name derived from it, given the names of the FMU nodes of the scene
         (except `ignored`)."""

@@ -66,12 +66,20 @@ declared stable and written as well as read, and AI agents beyond the MCP server
   container are given to the embedded FMUs when they need them; an embedded FMU can
   [terminate the simulation](user-guide/fmucontainer/container.md#termination-requested-by-an-embedded-fmu); a
   structural parameter of an embedded FMU can be exposed; an FMI 3.0 container declares its `fixedInternalStepSize`;
-  many fixes of the clocks, of the datalog and of the resource locations.
+  the [solver of the Model-Exchange FMUs](user-guide/fmucontainer/container.md#choice-of-the-solver) is chosen per
+  container (`me_solver`: Euler or RK4); in debug mode, a
+  [trace of the FMI calls](user-guide/fmucontainer/container.md#debug-logging) to the embedded FMUs (category
+  `logFmiCalls`); many fixes of the clocks, of the datalog and of the resource locations.
+- **Simulink export** (alpha): `fmucontainer -simulink`, **Save** in the Container Builder or
+  `Assembly.make_simulink()` write a MATLAB script that builds the
+  [Simulink model of the assembly](user-guide/fmucontainer/container.md#simulink-export) with native FMU blocks.
 - **FMU Tool**: options `-only-type` and `-only-variability`; in the GUI, **Selected Check** and **Advanced Compile**
   with Option (macOS) or Alt (Windows, Linux), and buttons enabled only when they can act.
 - **Container Builder**: **Load** and **Save** for every format (FMU container, JSON, CSV, SSP), the step size of each
   FMU and container in the tree, the nodes of an SSP file placed after its geometry.
 - **Native code**: one CMake project and CMake presets for every platform.
+- **Messages**: every tool follows [one convention](developer/logging.md) (a sentence, the names between quotes,
+  `CRITICAL` when no result is produced): scripts that parse the messages need to be updated.
 
 ```bash
 pip install --upgrade "fmu-manipulation-toolbox[gui]"

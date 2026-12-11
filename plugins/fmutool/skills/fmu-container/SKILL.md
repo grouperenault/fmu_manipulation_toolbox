@@ -8,7 +8,9 @@ description: Assemble several FMUs (.fmu files) into one FMU container with the 
 
 A container is an FMU that runs several embedded FMUs with a fixed internal
 step, wired together. Build it step by step, checking each result: never guess
-a port name, and confirm the output path with the user before building.
+a port name. Before building, show the assembly and the output path and wait
+for an explicit yes, even when the request already names the output file:
+naming it is not a confirmation.
 
 ## Backend
 
@@ -79,7 +81,8 @@ the `version` printed by `fmutool-agent list-tools`, if any) and upgrade it with
    fmutool-agent analyze_assembly --state assembly.json --args '{"mode": "lint"}'
    ```
 
-6. **Build** once the user confirmed the path: `save_as_fmu`, with
+6. **Build** once the user said yes to the review and the output path (a path
+   given in the request is not a yes): `save_as_fmu`, with
    `fmi_version` 2 or 3 for the interface of the container (an FMI-2 container
    cannot expose the FMI-3 ports that have no FMI-2 type: prefer 3 when it
    embeds FMI-3 FMUs, and report the ports the build log says it could not
