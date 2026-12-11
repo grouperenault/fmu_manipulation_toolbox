@@ -7,7 +7,7 @@ import pytest
 
 from fmu_manipulation_toolbox import remoting
 from fmu_manipulation_toolbox.operations import FMU, OperationError
-from fmu_manipulation_toolbox.remoting import OperationAddFrontendWin64
+from fmu_manipulation_toolbox.remoting import OperationAddFrontendWin64, OperationAddRemotingWin32
 
 pytestmark = [pytest.mark.unit, pytest.mark.area("operations")]
 
@@ -19,11 +19,25 @@ def test_missing_remoting_binaries_fail(area_dir, tmp_path, monkeypatch, caplog)
     monkeypatch.setattr(remoting, "__file__", str(tmp_path / "remoting.py"))
     with FMU("bouncing_ball.fmu") as fmu, caplog.at_level(logging.DEBUG, logger="fmu_manipulation_toolbox"):
         before = sorted(path.name for path in (Path(fmu.tmp_directory) / "binaries" / "win64").iterdir())
-        with pytest.raises(OperationError, match="^Cannot add the remoting client: '.*client_sm.dll' is missing.$"):
+        with pytest.raises(OperationError, match=r"^Cannot add the remoting client: '.*client_sm.dll' is missing\. "
+                                                 r"Build it on Windows \(CMake preset 'win64'\), or install a "
+                                                 r"released package of the toolbox, which ships it\.$"):
             fmu.apply_operation(OperationAddFrontendWin64())
         assert sorted(path.name for path in (Path(fmu.tmp_directory) / "binaries" / "win64").iterdir()) == before
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
+
+def test_missing_remoting_server_names_its_preset(area_dir, tmp_path, monkeypatch):
+    """The message says where the missing binary comes from: the CMake preset of its bitness, or a released package.
+    `-add-remoting-win32` on a win64 FMU takes the win32 client and the win64 server."""
+    (tmp_path / "resources" / "win32").mkdir(parents=True)
+    (tmp_path / "resources" / "win32" / "client_sm.dll").write_bytes(b"")
+    monkeypatch.setattr(remoting, "__file__", str(tmp_path / "remoting.py"))
+    with FMU("bouncing_ball.fmu") as fmu:
+        with pytest.raises(OperationError, match=r"^Cannot add the remoting server: '.*server_sm.exe' is missing\. "
+                                                 r"Build it on Windows \(CMake preset 'win64'\), or install a "
+                                                 r"released package of the toolbox, which ships it\.$"):
+            fmu.apply_operation(OperationAddRemotingWin32())
 
 def test_remoting_needs_fmi2(area_dir, tmp_path):
     with zipfile.ZipFile("bouncing_ball.fmu") as source, zipfile.ZipFile(tmp_path / "fmi3.fmu", "w") as target:

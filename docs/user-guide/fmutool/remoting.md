@@ -19,9 +19,17 @@ the user mix bitness between fmi-importer and the DLL contained into the FMU.
 
 Currently, only Co-simulation mode for FMI-2 is supported.
 
-The client and server binaries of the remoting are shipped with the toolbox (`resources/win32`, `resources/win64`).
-When one of them is missing from the installed package, the operation fails (`Cannot add the remoting client: '…'
-is missing.`) and the FMU is left unchanged: it is never saved without its remoting.
+The client and server binaries of the remoting (`client_sm.dll`, `server_sm.exe`) are Windows binaries, in
+`resources/win32` and `resources/win64`. They come:
+
+- with a **released package** of the toolbox (PyPI), which ships both bitnesses: nothing to do;
+- from a **build on Windows**, for a development install (a clone of the repository): the CMake presets `win64` and
+  `win32`, see [Compile C Components](../../installation.md#step-3-compile-c-components). A clone built on Linux or
+  macOS has none of them.
+
+When one of them is missing, the operation fails and names the binary and its preset (`Cannot add the remoting
+client: '…/win64/client_sm.dll' is missing. Build it on Windows (CMake preset 'win64'), or install a released package
+of the toolbox, which ships it.`); the FMU is left unchanged: it is never saved without its remoting.
 
 
 ## Available configurations

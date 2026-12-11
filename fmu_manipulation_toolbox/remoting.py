@@ -63,9 +63,11 @@ class OperationAddRemotingWinAbstract(OperationAbstract):
         # The binaries of the remoting are checked first: a missing one leaves the FMU unchanged.
         client = Path(__file__).parent / "resources" / self.bitness_to / "client_sm.dll"
         server = Path(__file__).parent / "resources" / self.bitness_from / "server_sm.exe"
-        for label, binary in (("client", client), ("server", server)):
+        for label, binary, preset in (("client", client, self.bitness_to), ("server", server, self.bitness_from)):
             if not binary.is_file():
-                raise OperationError(f"Cannot add the remoting {label}: '{binary}' is missing.")
+                raise OperationError(f"Cannot add the remoting {label}: '{binary}' is missing. Build it on Windows "
+                                     f"(CMake preset '{preset}'), or install a released package of the toolbox, "
+                                     f"which ships it.")
 
         if fmu_bin[self.bitness_to].is_dir():
             logger.info(f"Interface '{self.bitness_to}' already exists: a front-end is added to it.")

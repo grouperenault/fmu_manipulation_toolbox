@@ -224,6 +224,8 @@ Commit message: `PySide6 6.12.0: check boxes checked on macOS 27` (or `PySide6 6
 
 ### Step 5 — F3: remoting binaries (D10)
 
+*Done (11 December 2026): the message names the missing binary and the CMake preset of its bitness, or a released package; `remoting.md` (*Limitation*) says where the binaries come from; tests of the client and of the server; full suite run from `tests/` (as the CI): 3022 passed, 3 skipped; `mkdocs build --strict` clean.*
+
 - `remoting.py:68`: the error message gives both sources of the binary (D10). `help.py` unchanged.
 - `docs/user-guide/fmutool/remoting.md`: where the Windows binaries come from.
 - Test of the message (FMU with `win32` binaries, `resources/win64` without `client_sm.dll`, through `monkeypatch`).
