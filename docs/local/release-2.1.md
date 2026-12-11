@@ -234,6 +234,15 @@ Commit message: `remoting: say where the Windows binaries come from when one is 
 
 ### Step 6 — Documentation merged after the audit (O2, D4)
 
+*Done (11 December 2026). The 34 entries added to `CHANGELOG.md` since 16 November 2026 (`dc50e3f4`) are all
+documented in the user guide (`me_solver`, Simulink export, FMI trace and `fmi*SetDebugLogging`,
+`fixedInternalStepSize`, termination by an embedded FMU, `describe_port`, `datalog2pcap` native output and `-lsbus`,
+time-based clocks); the old messages only remain in the table of `developer/logging.md`. Gaps in
+`docs/whats-new.md`, filled: Simulink export, `me_solver`, FMI trace, convention of the messages. Screenshots made
+again with PySide6 6.11.2 (`~/Devel/venv3.14`): identical to those of 6.12.0 but `fmutool-gui.png` (development
+version in its welcome text); 14 differ from `376ab39b` by rendering details only (antialiasing, scroll bar
+handles), none by its content: none committed. `mkdocs build --strict` clean.*
+
 - Each entry of `CHANGELOG.md` added since 16 November 2026 searched in the user guide; gaps fixed.
 - `tools/screenshots.py` run again (PySide6 according to step 4), the images compared with the committed ones, each
   checked for its check boxes; only the changed ones committed.
