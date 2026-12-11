@@ -326,6 +326,27 @@ def test_adding_a_file_again_adds_an_instance(mcp_server, data_dir):
                                 ["bb_position-1.fmu", "bb_position.fmu"], "bb_position-1.fmu")
 
 
+@pytest.mark.needs_container
+def test_added_fmus_do_not_pile_up(mcp_server, data_dir):
+    """Each `add_fmu` places its node right of the right-most one, at the top of the nodes: none overlaps."""
+    server, window = mcp_server
+    source = data_dir / "containers" / "bouncing_ball"
+
+    async def scenario():
+        async with fastmcp.Client(server) as client:
+            for name in ("bb_position.fmu", "bb_velocity.fmu", "bb_position.fmu"):
+                await client.call_tool("add_fmu", {"path": str(source / name)})
+
+    _drive(scenario)
+    nodes = sorted(window._graph.scene.fmu_nodes(), key=lambda node: node.x())
+    assert len(nodes) == 3
+    assert (nodes[0].x(), nodes[0].y()) == (0, 0)
+    assert {node.y() for node in nodes} == {0}
+    for left, right in zip(nodes, nodes[1:]):
+        extent = left.mapRectToScene(left.boundingRect() | left.childrenBoundingRect())
+        assert right.x() > extent.right()
+
+
 def _free_port():
     import socket
 

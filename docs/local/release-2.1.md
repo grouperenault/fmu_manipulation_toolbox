@@ -185,6 +185,8 @@ repository and push by the user.*
 
 ### Step 2 — F1: place the nodes added by `add_fmu` (D8)
 
+*Done (11 December 2026): `NodeGraphScene.free_position()`, used by `add_fmu`; test `test_added_fmus_do_not_pile_up`.*
+
 - `mcp_bridge.py` (`_add_fmu_impl`): position right of the right-most node of the scene (D8), given to
   `add_node(fmu_path, x, y)`.
 - Test (`tests/gui`): three `add_fmu` give three nodes at three different, non-overlapping places.

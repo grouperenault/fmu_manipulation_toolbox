@@ -291,7 +291,8 @@ class QtAssemblyBridge:
         fmu_path = Path(path)
         if not fmu_path.is_file():
             raise FileNotFoundError(f"FMU file not found: '{path}'")
-        node = self._scene.add_node(fmu_path)
+        position = self._scene.free_position()
+        node = self._scene.add_node(fmu_path, position.x(), position.y())
         self._mark_dirty()
         logger.info(f"AI Assistant: FMU '{node.name}' added"
                     + (f" (instance of '{fmu_path.name}')." if node.name != fmu_path.name else "."))
