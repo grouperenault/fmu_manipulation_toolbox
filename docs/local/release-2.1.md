@@ -1,25 +1,69 @@
-# Plan: documentation of the release 2.1
+# Plan: release 2.1
 
-**Created**: 22 November 2026 — **Status**: draft, decisions D1 to D7 open — **Branch**: `doc/prepare-release`
-(D1) — **Roadmap**: not listed — **Origin**: documentation audit before 2.1 (16 November 2026, the file
-`docs/local/doc_audit_2.1.md`, deleted once this plan exists)
+**Created**: 22 November 2026 — **Revised**: 11 December 2026 (scope of the release, fixes, communication repository)
+— **Status**: draft, decisions D3 to D11 open — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
+Version 2.1 — **Origin**: documentation audit before 2.1 (16 November 2026, the file `docs/local/doc_audit_2.1.md`,
+deleted once this plan existed)
 
 The audit of 16 November 2026 checked the user documentation before the release 2.1: `mkdocs build --strict`, each
 entry of the changelog since 2.0 searched in the user guide, the screenshots made again and compared pixel by pixel
-with the committed ones. It ended with seven recommendations. This plan gathers those that are still open.
+with the committed ones. It ended with seven recommendations. On 11 December 2026 the scope of the release was fixed
+(§1): this plan now gathers everything left before the tag `V2.1`, fixes included.
 
 ### Already done (not in this plan)
 
-| Recommendation of the audit | Done by |
+| Item | Done by |
 |---|---|
-| 1 (part). Screenshots made with PySide6 6.11.2 on macOS 27, check boxes included | `f58d4dc1` (21 November 2026) |
-| 2. `fmucontainer-architecture-wire.png` made by `tools/screenshots.py`; canvas menu screenshot independent of FMPy (always shows *Simulate (with FMPy)*) | `d51b296f` |
-| 4. *Simulate (with FMPy)* and `QT_FONT_DPI` documented | `33c05b2f` |
-| 5. "Key Features" of `docs/index.md`: layered standards, SSP, AI agents, Model-Exchange; FMI 3.0 Model-Exchange checked | `906ad0d4` |
+| Recommendation 1 (part): screenshots made with PySide6 6.11.2 on macOS 27, check boxes included | `f9f9d391` (21 November 2026) |
+| Recommendation 2: `fmucontainer-architecture-wire.png` made by `tools/screenshots.py`; canvas menu screenshot independent of FMPy (always shows *Simulate (with FMPy)*) | `d2e5abde` |
+| Recommendation 4: *Simulate (with FMPy)* and `QT_FONT_DPI` documented | `547e0b20` |
+| Recommendation 5: "Key Features" of `docs/index.md`: layered standards, SSP, AI agents, Model-Exchange; FMI 3.0 Model-Exchange checked | `acecfba0` |
+| First version of this plan merged with `doc/prepare-release` | PR #119 (`802b6310`) |
+| Choice of the ME solver (`me_solver`), merged before the branch `release/2.1` | PR #125 (`d92ddae3`) |
+| Check boxes of the tables drawn with images (may close O1, to be checked) | `00d12df9` |
+| FMI-LS-BUS documented as supported "up to 1.3.0-rc.1, a release candidate" | `docs/user-guide/fmucontainer/ls-bus.md:8` |
 
 ---
 
-## 1. Open items
+## 1. Scope of the release (decided on 11 December 2026, user)
+
+- **In 2.1**: the fixes F1 to F3 (§2), PySide6 6.12.0 clarified (O1), the open items of the documentation (O2 to O5).
+- **FMI-LS-BUS**: 2.1 is released with the support of `v1.3.0-rc.1` (the final 1.3.0 is not out: last tag
+  `v1.3.0-rc.1`, 4 November 2026), as the documentation says; the alignment on the final release goes to 2.2.
+- **Moved to 2.2** (`ROADMAP.md`): FMI-LS-BUS 1.3.0 final, SSP transformations, Audit, GUI Model-View layer, units of
+  the ports of the container (and in the FMU Editor), `-compile-sources` (plan `compile_sources_headers.md`), edition
+  of the exposed name of a port in the GUI, name of the container read from an SSP, LS-XCP in the Container Builder,
+  LS-XCP runtime test with a real XCP service.
+- **Dropped**: creation of architecture wires in the Container Builder (the functional links belong to another tool).
+- **Communication material** (carousels, LinkedIn post, newsletter, release notes): kept in a new private repository
+  `fmu_manipulation_communication`, out of the toolbox; `tools/make_carousel.py` stays in the toolbox (it also makes
+  the WebP slides of `docs/whats-new.md`).
+
+---
+
+## 2. Open items
+
+### F1 — AI Assistant (GUI flavour): `add_fmu` piles the nodes up at (0, 0)
+
+`gui/fmucontainer/mcp_bridge.py:290` (`_add_fmu_impl`) calls `self._scene.add_node(fmu_path)` without position:
+`GraphScene.add_node(fmu_path, x=0, y=0, name=None)` (`gui/fmucontainer/graph/scene.py:59`). After three `add_fmu`,
+the nodes are piled up and their wires hidden until the user moves them (capsule 51 of fmu_manipulation_demo).
+
+### F2 — Agent skills: confirmation before acting
+
+`plugins/fmutool/skills/fmu-edit/SKILL.md:11` ("confirm the change with the user before applying it") and
+`fmu-container/SKILL.md:11, 82` ("confirm the output path with the user before building"). Claude Code (Opus 5.5)
+applied `rename_ports` and `save_as_fmu` at once when the request named the output file ("Make a copy of ABS.fmu,
+ABS-renamed.fmu, whose…", "…into a container demo-vehicle.fmu…"), in English and in French (capsule 52).
+
+### F3 — Remoting: error message and documentation of the Windows binaries
+
+On a development install (macOS), `resources/win32/` is empty and `resources/win64/` only holds `container.dll`: no
+`client_sm.dll` / `server_sm.exe` (the package 2.0 of PyPI has them). **Add Win32/Win64 remoting** fails with
+`Cannot add the remoting client: '<path>' is missing.` (`remoting.py:68`), which does not say where these binaries
+come from. The operation only copies files and could run on any OS, while the help of `-add-remoting-win32/64` and
+`-add-frontend-win32/64` reads "this option is windows specific" (`help.py:46-58`).
+`resources/darwin64/client_sm.dylib` and `server_sm` are built but used by no operation.
 
 ### O1 — PySide6 6.12.0 on macOS 27: no check boxes (recommendation 1)
 
@@ -30,21 +74,21 @@ the Configuration panel and of the Link Assistant come out empty in the screensh
 With PySide6 **6.9.0 and 6.11.2** on the same machine, the check boxes are drawn, off screen too
 (`~/Devel/venv3.14`, PySide6 6.11.2, is the environment used for the screenshots).
 
-Not known: whether the GUI itself, used on screen with 6.12.0, shows its check boxes (the GUI used daily has
-them, but with which version of PySide6 was not recorded). `pyproject.toml:58` and `:62` ask for
-`PySide6 >= 6.8.0`, with no exclusion. `docs/help/contributing.md` (section *Screenshots of the documentation*)
-does not mention the version of PySide6.
+Since then, `00d12df9` ("gui: draw the check boxes of the tables with images") draws the check boxes of the tables
+with images: it may make the GUI independent of the native style, to be checked with 6.12.0 (step 4).
+`pyproject.toml:58` and `:62` ask for `PySide6 >= 6.8.0`, with no exclusion. `docs/help/contributing.md` (section
+*Screenshots of the documentation*) does not mention the version of PySide6.
 
 ### O2 — Documentation of what was merged after the audit
 
-The audit covered the changelog up to 16 November 2026. `doc/prepare-release` does not contain the 17 last commits
-of `integration` (among them `feature/log-consistency`, merged by `0f8db8e8`) nor `feature/simulink-export` (Simulink
-export, documented by `08dd5cb6`). Their documentation has not been audited, and the screenshots made on the branch
-do not show their changes to the GUIs.
+The audit covered the changelog up to 16 November 2026. Merged since then, among others: log consistency, Simulink
+export, native output of `datalog2pcap` (PR #123), names of the exposed ports (PR #124), `me_solver` (PR #125), the
+FMI trace of the container. Their documentation has not been audited; the screenshots were all made again on
+`376ab39b` (11 December 2026).
 
 ### O3 — Minimum version of the toolbox for the skills: `2.1a1` → `2.1` (recommendation 6)
 
-Once 2.1 is released. The occurrences of `2.1a1` (22 November 2026):
+Once 2.1 is released. The occurrences of `2.1a1` (22 November 2026, still there on 11 December 2026):
 
 | File | Occurrences |
 |---|---|
@@ -63,77 +107,139 @@ longer matches and must accept a final release (`2.1.0`). Not to change: `CONTRI
 
 ### O4 — Launcher screenshot (recommendation 3)
 
-`docs/gui-launcher.png` shows the version of the toolbox that made it (`version 2.1a2.dev42+g861cc07c0.d20261114`
-at the audit). It must show `2.1`. The tag `V2.1` does not exist yet (last tag: `V2.1a1`).
+`docs/gui-launcher.png` shows the version of the toolbox that made it (a development version, made again on
+`376ab39b`). It must show `2.1`. The tag `V2.1` does not exist yet (last tag: `V2.1a2`, 22 November 2026, 41
+commits behind `integration` on 11 December 2026).
 
-### O5 — LinkedIn PDF (recommendation 7)
+### O5 — Communication material and LinkedIn PDF (recommendation 7)
 
-`python tools/make_carousel.py --linkedin --out tmp/release-2.1/linkedin` (needs `pip install segno`).
-`tmp/release-2.1/carousel/carousel-fmu-manipulation-toolbox-2.1.pdf` exists (every slide), but no
-`tmp/release-2.1/linkedin/` (the short selection of the post). `tmp/` is ignored by git: no commit.
+`tmp/` (ignored by git) holds the communication material: `tmp/release-2.0/` (release notes 2.0 and betas, `dist/`
+of 2.0b1, images), `tmp/release-2.1/` (`carousel/` with every slide and its PDF, `linkedin-post.md`,
+`modelica-newsletter.md`, `RELEASE-2.1.md`), `tmp/linkedin/` and `tmp/full/` (carousels of 2.0). It moves to the new
+private repository `fmu_manipulation_communication` (§1). The short selection of the LinkedIn post
+(`python tools/make_carousel.py --linkedin --out …`, needs `pip install segno`) has not been made for 2.1.
+
+### O6 — Changelog and tag
+
+`CHANGELOG.md` starts with *Upstream* ("Not released yet. Changes since 2.0"): to be named after 2.1, with its date.
+FMI-LS-BUS is to be said supported up to `v1.3.0-rc.1` in the changelog and in `docs/whats-new.md` as in
+`ls-bus.md`.
 
 ---
 
-## 2. Decisions (open)
+## 3. Decisions
 
-None is taken. Each one is to be answered before the step concerned starts.
+Taken on 11 December 2026 (user):
+
+- **D1 — Branch**: `release/2.1`, from `integration` (after the merge of PR #125).
+- **D2 — PySide6 6.12.0**: to be clarified in this release (O1); the exclusion depends on the check of step 4.
+- **D12 — Scope**: §1.
+- **D13 — Communication material**: new private repository `fmu_manipulation_communication` (GitHub, kept private by
+  the user); `tmp/release-2.0`, `tmp/release-2.1`, `tmp/linkedin` and `tmp/full` move into it; the other folders of
+  `tmp/` stay. `tools/make_carousel.py` stays in the toolbox.
+
+Open (each one to be answered before the step concerned starts):
 
 | # | Question | Items |
 |---|---|---|
-| D1 | **Branch**: everything on `doc/prepare-release`? Is `integration` (and `feature/simulink-export` once merged) merged into it, and when? | all |
-| D2 | O1: check the GUI on screen with PySide6 6.12.0 on macOS 27 first; then exclude 6.12.0 in `pyproject.toml` (`PySide6 >= 6.8.0, != 6.12.0`) if the check boxes are missing, or in any case, or never? Exclude it for macOS only (environment marker)? | O1 |
 | D3 | O1: write in `docs/help/contributing.md` which version of PySide6 makes the screenshots, and that each image is to be checked for its check boxes before it is committed? | O1 |
-| D4 | O2: audit the documentation of the commits merged after 16 November 2026 (log consistency, Simulink export, the rest of `integration`) in this plan, and make the screenshots again after the merge? | O2 |
+| D4 | O2: audit the documentation of the commits merged after 16 November 2026 in this plan, and make the screenshots again after the fixes F1 to F3? | O2 |
 | D5 | O3: change the minimum version before the tag `V2.1` (the requirement then names a version not published yet, for the time between the tag and PyPI), or right after the release (the documentation of the tag still says `2.1a1`)? | O3 |
 | D6 | O4: how the launcher shows `2.1`: screenshot made from a checkout of the tag `V2.1` (then committed after the release), or the version forced to `2.1` by `tools/screenshots.py` (committed before the tag)? | O4 |
-| D7 | O5: make the LinkedIn PDF again, or is the existing carousel PDF the one that is posted? | O5 |
+| D7 | O5: make the LinkedIn PDF of 2.1 (into `fmu_manipulation_communication`), or is the carousel PDF the one that is posted? | O5 |
+| D8 | F1: where a node added by `add_fmu` goes (right of the right-most node, on a grid, at the first free spot of the visible area…), and whether `add_fmu` of the MCP server takes an optional position | F1 |
+| D9 | F2: does a request that names the output file count as the confirmation? If not, what the skills say (e.g. "even when the output is named, show the mapping and wait for a yes") | F2 |
+| D10 | F3: where the documentation says the Windows binaries come from (built on Windows with the CMake presets, or copied from a released package), the new error message, and the help of `-add-remoting-*` / `-add-frontend-*` ("windows specific" removed?); what to do with `resources/darwin64/client_sm.dylib` and `server_sm` (keep, stop building, document) | F3 |
+| D11 | A pre-release `V2.1rc1` (or `V2.1a3`) before `V2.1`, given the 41 commits since `V2.1a2`? | O6 |
 
 ---
 
-## 3. Steps (proposal, to be adjusted to D1)
+## 4. Steps
 
 Each step ends with the tests of the project passing (`pytest`) and `mkdocs build --strict` without warning, and a
 prepared commit message.
 
-### Step 1 — PySide6 6.12.0 (O1, D2)
+### Step 1 — Communication repository (O5, D13) — no commit in the toolbox
+
+*Done (11 December 2026): `~/Devel/fmu_manipulation_communication`, local commit `d75ea75`, 11 MB; GitHub
+repository and push by the user.*
+
+- `~/Devel/fmu_manipulation_communication`: `git init` (branch `main`), `README.md` (purpose, layout, how the
+  carousels are made with `tools/make_carousel.py` of the toolbox), `.gitignore` (`.DS_Store`).
+- Move `tmp/release-2.0` and `tmp/release-2.1`; `tmp/linkedin` → `release-2.0/linkedin`, `tmp/full` →
+  `release-2.0/carousel` (the carousels of 2.0, as `release-2.1/carousel`).
+- One local commit in the new repository. The user creates the private repository on GitHub and pushes.
+
+### Step 2 — F1: place the nodes added by `add_fmu` (D8)
+
+- `mcp_bridge.py` (`_add_fmu_impl`): a free position according to D8, given to `add_node`.
+- Test (`tests/gui`): three `add_fmu` give three nodes at three different, non-overlapping places.
+
+Commit message: `AI Assistant: add_fmu places the new node at a free spot of the canvas`
+
+### Step 3 — F2: confirmation in the skills (D9)
+
+- `fmu-edit/SKILL.md` and `fmu-container/SKILL.md` according to D9; `tests/unit/test_agent_skills.py` if it checks
+  their text; `tools/build_skill_zips.py` run again if the zips are committed.
+- Check by hand with Claude Code, both requests of capsule 52, in English and in French.
+
+Commit message: `Agent skills: confirmation before applying a change, even when the output is named`
+
+### Step 4 — O1: PySide6 6.12.0 (D2, D3)
 
 - Run the GUIs on screen with PySide6 6.12.0 on macOS 27 (FMU Container Builder: Container Details, FMU Details,
-  Configuration, Link Assistant): check boxes drawn or not. Record the result here.
-- `pyproject.toml` according to D2 (both places: the `gui` dependency and the test dependency).
+  Configuration, Link Assistant; fmutool; FMU Editor): check boxes drawn or not, after `00d12df9`. Record the result
+  here.
+- If they are not drawn: exclude 6.12.0 in `pyproject.toml` (both places), for macOS only or not (to be asked then).
+- Screenshots with 6.12.0 compared with those of 6.11.2.
 
-Commit message: `PySide6 6.12.0 excluded: no check boxes in the item views on macOS 27` (if D2 excludes it)
+Commit message: `PySide6 6.12.0: check boxes checked on macOS 27` (or `PySide6 6.12.0 excluded: …`)
 
-### Step 2 — Documentation merged after the audit (O2, D4) — only if D4 keeps it
+### Step 5 — F3: remoting binaries (D10)
 
-- Merge according to D1; each new entry of `CHANGELOG.md` since 16 November 2026 searched in the user guide; gaps
-  fixed.
-- `tools/screenshots.py` run again (PySide6 6.11.2, `~/Devel/venv3.14`), the images compared with the committed ones,
-  each checked for its check boxes; only the changed ones committed.
+- `remoting.py:68`: error message according to D10; `help.py:46-58` according to D10.
+- `docs/user-guide/fmutool/remoting.md`: where the Windows binaries come from.
+- Test of the message (FMU with `win32` binaries, `resources/win64` without `client_sm.dll`, through `monkeypatch`).
+
+Commit message: `remoting: say where the Windows binaries come from when one is missing`
+
+### Step 6 — Documentation merged after the audit (O2, D4) — only if D4 keeps it
+
+- Each entry of `CHANGELOG.md` added since 16 November 2026 searched in the user guide; gaps fixed.
+- `tools/screenshots.py` run again (PySide6 according to step 4), the images compared with the committed ones, each
+  checked for its check boxes; only the changed ones committed.
 
 Commit message: `Doc: features merged after the audit of 16 November 2026; screenshots made again`
 
-### Step 3 — Minimum version 2.1 (O3, D5)
+### Step 7 — Pre-release (D11) — only if D11 keeps it
+
+- Tag by the user (`tools/check_release_tag.py`), package checked on TestPyPI / PyPI as for `V2.1a2`.
+
+### Step 8 — Minimum version 2.1 (O3, D5)
 
 - `MIN_TOOLBOX_VERSION = "2.1"`; `test_the_plugin_version_follows_the_toolbox_it_needs` accepts a final release.
 - Every occurrence of the table of O3; `plugin.json`: `"version": "2.1.0"`.
 
 Commit message: `Agent skills: they need fmu-manipulation-toolbox 2.1`
 
-### Step 4 — Launcher screenshot (O4, D6)
+### Step 9 — Launcher screenshot (O4, D6)
 
 - According to D6; the image checked (version `2.1`, nothing else changed).
 
 Commit message: `Screenshot of the launcher with version 2.1`
 
-### Step 5 — LinkedIn PDF (O5, D7) — no commit
+### Step 10 — LinkedIn PDF (O5, D7) — no commit in the toolbox
 
-- According to D7, into `tmp/release-2.1/linkedin/`.
+- According to D7, into `fmu_manipulation_communication/release-2.1/linkedin/`; committed there.
 
-### Step 6 — User documentation
+### Step 11 — User documentation, changelog
 
+- `CHANGELOG.md`: *Upstream* → *Version 2.1* with its date; F1 to F3 and the PySide6 result of step 4; FMI-LS-BUS
+  up to `v1.3.0-rc.1` (O6).
+- `docs/whats-new.md`: FMI-LS-BUS up to `v1.3.0-rc.1` (O6); `docs/installation.md` if a version of PySide6 is
+  excluded.
 - `docs/help/contributing.md`, section *Screenshots of the documentation*: according to D3.
-- `docs/installation.md` or the requirements of the GUIs, if D2 excludes a version of PySide6.
-- `CHANGELOG.md` (*Upstream*): the exclusion of PySide6 6.12.0 if D2 keeps it.
-- Then move this plan to `docs/local/done`.
+- `docs/local/ROADMAP.md`: tick the items of Version 2.1.
+- Then move this plan to `docs/local/done`. The tag `V2.1` is made by the user.
 
 Commit message: `Doc: release 2.1`
