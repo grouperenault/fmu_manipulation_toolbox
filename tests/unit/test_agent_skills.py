@@ -199,7 +199,7 @@ def test_the_skills_build_as_self_contained_zips(tmp_path):
 #                      the version of the toolbox they need                    #
 # --------------------------------------------------------------------------- #
 #: The oldest release of the toolbox with what the skills use (`fmutool-agent`, the filters, `save_assembly`).
-MIN_TOOLBOX_VERSION = "2.1a1"
+MIN_TOOLBOX_VERSION = "2.1"
 
 #: Pages telling how to install the toolbox for the skills.
 INSTALL_PAGES = ("docs/user-guide/agent-skills.md", "docs/examples/agent-skills-walkthrough.md")
@@ -228,9 +228,10 @@ def test_every_installation_asks_for_that_version(path):
 
 def test_the_plugin_version_follows_the_toolbox_it_needs():
     version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
-    release, pre = re.fullmatch(r"([\d.]+)(\w+)", MIN_TOOLBOX_VERSION).groups()
+    release, pre = re.fullmatch(r"([\d.]+)(\w*)", MIN_TOOLBOX_VERSION).groups()
+    release = ".".join((release.split(".") + ["0", "0"])[:3])
 
-    assert version == f"{release}.0-{pre}"  # semver of the PEP 440 version
+    assert version == (f"{release}-{pre}" if pre else release)  # semver of the PEP 440 version
 
 
 def test_the_installed_toolbox_is_recent_enough():
@@ -241,5 +242,5 @@ def test_the_installed_toolbox_is_recent_enough():
     if installed.release[0] == 0:
         # setuptools-scm gives `0.1.devN` without the git tags (a shallow clone, as in some CI jobs).
         pytest.skip(f"version {__version__} not computed from the git tags")
-    # A source install is `2.1.devN`, which PEP 440 orders before `2.1a1`: only its release is compared.
+    # A source install is `2.1.devN`, which PEP 440 orders before `2.1`: only its release is compared.
     assert installed.release >= packaging_version.Version(MIN_TOOLBOX_VERSION).release

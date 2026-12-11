@@ -261,6 +261,8 @@ Commit message: `Doc: features merged after the audit of 16 November 2026; scree
 
 ### Step 8 — Minimum version 2.1 (O3, D5)
 
+*Done (11 December 2026): every occurrence of the table of O3; `plugin.json` `2.1.0`; the plugin version test accepts a final release; `test_agent_skills.py` and `test_release_tag.py` pass.*
+
 - `MIN_TOOLBOX_VERSION = "2.1"`; `test_the_plugin_version_follows_the_toolbox_it_needs` accepts a final release.
 - Every occurrence of the table of O3; `plugin.json`: `"version": "2.1.0"`.
 
