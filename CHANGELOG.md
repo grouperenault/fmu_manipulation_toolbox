@@ -1,9 +1,9 @@
 # FMU Manipulation Toolbox changelog
 This package was formerly known as `fmutool`.
 
-# Upstream
+# Version 2.1
 
-Not released yet. Changes since 2.0, with the same legend as 2.0.
+Changes since 2.0, with the same legend as 2.0.
 
 ## FMU Container
 
@@ -222,7 +222,7 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
 - 🟢 **ADDED** **agent skills**: a Claude Code plugin (the repository is a marketplace:
   `/plugin marketplace add grouperenault/fmutool`) with the skills `fmu-inspect`, `fmu-edit` and
   `fmu-container`, which drive the MCP server, or `fmutool-agent` without it; `tools/build_skill_zips.py` builds
-  them for claude.ai. They need the toolbox 2.1a1 or later (`compatibility` field), and check it by the tools
+  them for claude.ai. They need the toolbox 2.1 or later (`compatibility` field), and check it by the tools
   available. See [Agent skills](docs/user-guide/agent-skills.md).
 - 🟢 **ADDED** `fmutool-agent`: the tools of the MCP server as a JSON command line (same arguments, same
   results), for agents that only run commands. It needs neither `fastmcp` nor Pydantic; the assembly is kept
@@ -237,6 +237,11 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
   in the context of small models.
 - 🔵 **CHANGED** the actions of the AI Assistant are logged as `AI Assistant: link 'a.fmu/y' → 'b.fmu/u' added.`
   instead of `[AI] Linked …`, in the Container Builder and in `fmutool-mcp`.
+- 🟠 **FIXED** AI Assistant of the Container Builder: `add_fmu` put every FMU at the same place of the canvas, the
+  nodes piled up and their wires hidden; a new node is placed right of the right-most one.
+- 🔵 **CHANGED** skills `fmu-edit` and `fmu-container`: the change (the ports and their new names, or the assembly
+  and the output path) is shown and an explicit yes awaited before it is applied, even when the request already
+  names the output file.
 
 ## fmutool and the Python API
 
@@ -277,7 +282,9 @@ Not released yet. Changes since 2.0, with the same legend as 2.0.
   after which a result is produced, e.g. a non-compliance found by a checker. The exit codes and the count of the
   errors of `-check` do not change.
 - 🔵 **CHANGED** remoting: when its client or server binary is missing, the operation fails and the FMU is not
-  modified; it was saved without its remoting, after a `CRITICAL` message.
+  modified; it was saved without its remoting, after a `CRITICAL` message. The message says where the binary comes
+  from: a build on Windows (CMake preset `win32` or `win64`), or a released package of the toolbox. See
+  [Remoting](docs/user-guide/fmutool/remoting.md#limitation).
 
 ## Native code
 

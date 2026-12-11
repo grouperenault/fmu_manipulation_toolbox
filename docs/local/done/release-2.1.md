@@ -1,7 +1,7 @@
 # Plan: release 2.1
 
 **Created**: 22 November 2026 — **Revised**: 11 December 2026 (scope of the release, fixes, communication repository)
-— **Status**: draft, decisions taken, steps 2 to 11 to do — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
+— **Status**: done (11 December 2026), but the tag `V2.1` (by the user) — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
 Version 2.1 — **Origin**: documentation audit before 2.1 (16 November 2026, the file `docs/local/doc_audit_2.1.md`,
 deleted once this plan existed)
 
@@ -285,6 +285,8 @@ Commit message: `Screenshot of the launcher with version 2.1`
   (needs `pip install segno`); committed there.
 
 ### Step 11 — User documentation, changelog
+
+*Done (11 December 2026): `CHANGELOG.md` *Upstream* → *Version 2.1* (no date, as 2.0, decided by the user), F1 to F3, the skills need 2.1; FMI-LS-BUS `v1.3.0-rc.1` was already in the changelog and in `whats-new.md`; `contributing.md` (D3, `--launcher-version`); walkthrough (D9); roadmap ticked; no version of PySide6 excluded, `installation.md` unchanged. `mkdocs build --strict` clean; 3022 tests passed, 3 skipped.*
 
 - `CHANGELOG.md`: *Upstream* → *Version 2.1* with its date; F1 to F3 and the PySide6 result of step 4; FMI-LS-BUS
   up to `v1.3.0-rc.1` (O6).

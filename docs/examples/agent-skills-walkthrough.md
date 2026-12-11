@@ -275,7 +275,8 @@ the skills then add the procedures on top of the tools.
 - **Name the files, describe the goal.** *"Couple these two FMUs so that the ball bounces"* is enough: the agent
   reads the ports itself. Do not dictate port names you are not sure of; the agent checks them anyway.
 - **Expect confirmations.** Renaming, removing ports, removing an FMU from the assembly and writing the container
-  are confirmed before they happen: it is part of the skills.
+  are confirmed before they happen, even when your request already names the output file: the agent shows what it
+  is going to do and waits for your yes. It is part of the skills.
 - **Ask for the evidence.** *"Show me the ports you are going to remove"*, *"what did the lint say?"*: the
   agent quotes the results of the tools.
 - **Large FMUs.** On an FMU with thousands of ports, ask with filters in mind (*"the real inputs of the engine

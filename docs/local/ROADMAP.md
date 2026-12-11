@@ -38,22 +38,22 @@
 - [X] Container: choice of the solver of the Model-Exchange FMUs, option `me_solver` (`euler`, `rk4`) of each
   container in the JSON, SSP, Container Builder, AI Assistant, CLI and Simulink export; `container.solver` a fixed
   parameter, its default in `container.txt` version 11. Plan `me_solver_option`
-- [ ] AI Assistant (GUI flavour): `add_fmu` puts every FMU at the same place of the canvas (0, 0): after three
+- [X] AI Assistant (GUI flavour): `add_fmu` puts every FMU at the same place of the canvas (0, 0): after three
   `add_fmu`, the nodes are piled up and their wires hidden until the user moves them. Place a new node at a free spot
   (found with the capsule 51 of fmu_manipulation_demo, whose scripted rush moves the nodes itself)
-- [ ] Agent skills: `fmu-edit` and `fmu-container` say to confirm the change with the user before applying it, but
+- [X] Agent skills: `fmu-edit` and `fmu-container` say to confirm the change with the user before applying it, but
   Claude Code (Opus 5.5) applied `rename_ports` and `save_as_fmu` at once when the request named the output file
   ("Make a copy of ABS.fmu, ABS-renamed.fmu, whose…", "…into a container demo-vehicle.fmu…"), in both languages. Say
   whether a request that names the output counts as the confirmation, or make the confirmation explicit (e.g. "even
   when the output is named, show the mapping and wait") (found with the capsule 52 of fmu_manipulation_demo)
-- [ ] Remoting on a development install (macOS): `resources/win32` and `resources/win64` hold no `client_sm.dll` /
+- [X] Remoting on a development install (macOS): `resources/win32` and `resources/win64` hold no `client_sm.dll` /
   `server_sm.exe` (the package 2.0 of PyPI has them), so **Add Win32/Win64 remoting** fails with "Cannot add the
   remoting client". The operation itself only copies files and could run on any OS: document where the Windows
   binaries come from (built on Windows, or taken from a released package) and say so in the error message; the help of
   `-add-remoting-win32/64` reads "windows specific" while the operation is not (found with the capsule 15 of
   fmu_manipulation_demo, made on macOS with the binaries of the package 2.0). Also: `resources/darwin64/client_sm.dylib`
   and `server_sm` are built but used by no operation ("different OS interface, under study")
-- [ ] PySide6 6.12.0 on macOS 27: the native style draws no check box in the item views (O1 of
+- [X] PySide6 6.12.0 on macOS 27: the native style draws no check box in the item views (O1 of
   `release-2.1.md`); say whether the images of the check boxes (`00d12df9`) are enough, else exclude the
   version
 
