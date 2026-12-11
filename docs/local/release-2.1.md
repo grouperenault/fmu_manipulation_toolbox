@@ -1,7 +1,7 @@
 # Plan: release 2.1
 
 **Created**: 22 November 2026 — **Revised**: 11 December 2026 (scope of the release, fixes, communication repository)
-— **Status**: draft, decisions D3 to D11 open — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
+— **Status**: draft, decisions taken, steps 2 to 11 to do — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
 Version 2.1 — **Origin**: documentation audit before 2.1 (16 November 2026, the file `docs/local/doc_audit_2.1.md`,
 deleted once this plan existed)
 
@@ -138,19 +138,32 @@ Taken on 11 December 2026 (user):
   the user); `tmp/release-2.0`, `tmp/release-2.1`, `tmp/linkedin` and `tmp/full` move into it; the other folders of
   `tmp/` stay. `tools/make_carousel.py` stays in the toolbox.
 
-Open (each one to be answered before the step concerned starts):
+Taken on 11 December 2026 (user), second round:
 
-| # | Question | Items |
-|---|---|---|
-| D3 | O1: write in `docs/help/contributing.md` which version of PySide6 makes the screenshots, and that each image is to be checked for its check boxes before it is committed? | O1 |
-| D4 | O2: audit the documentation of the commits merged after 16 November 2026 in this plan, and make the screenshots again after the fixes F1 to F3? | O2 |
-| D5 | O3: change the minimum version before the tag `V2.1` (the requirement then names a version not published yet, for the time between the tag and PyPI), or right after the release (the documentation of the tag still says `2.1a1`)? | O3 |
-| D6 | O4: how the launcher shows `2.1`: screenshot made from a checkout of the tag `V2.1` (then committed after the release), or the version forced to `2.1` by `tools/screenshots.py` (committed before the tag)? | O4 |
-| D7 | O5: make the LinkedIn PDF of 2.1 (into `fmu_manipulation_communication`), or is the carousel PDF the one that is posted? | O5 |
-| D8 | F1: where a node added by `add_fmu` goes (right of the right-most node, on a grid, at the first free spot of the visible area…), and whether `add_fmu` of the MCP server takes an optional position | F1 |
-| D9 | F2: does a request that names the output file count as the confirmation? If not, what the skills say (e.g. "even when the output is named, show the mapping and wait for a yes") | F2 |
-| D10 | F3: where the documentation says the Windows binaries come from (built on Windows with the CMake presets, or copied from a released package), the new error message, and the help of `-add-remoting-*` / `-add-frontend-*` ("windows specific" removed?); what to do with `resources/darwin64/client_sm.dylib` and `server_sm` (keep, stop building, document) | F3 |
-| D11 | A pre-release `V2.1rc1` (or `V2.1a3`) before `V2.1`, given the 41 commits since `V2.1a2`? | O6 |
+- **D3 — PySide6 in `contributing.md`**: the section *Screenshots of the documentation* gives the version of PySide6
+  that makes the screenshots (6.11.2, or 6.12.0 if step 4 shows that it draws the check boxes) and says that each
+  image is checked for its check boxes before it is committed.
+- **D4 — Documentation merged after the audit**: audited in this plan (step 6); the screenshots are made again after
+  the fixes F1 to F3, only the changed ones committed.
+- **D5 — Minimum version of the skills**: `2.1` committed just before the tag `V2.1` (the requirement names a version
+  not yet on PyPI for the short time between the tag and the publication).
+- **D6 — Launcher screenshot**: `tools/screenshots.py` gets an option forcing the displayed version (e.g.
+  `--version 2.1`); the image is committed before the tag.
+- **D7 — LinkedIn**: the short selection is made (`make_carousel.py --linkedin`) into
+  `fmu_manipulation_communication/release-2.1/linkedin/`, committed there.
+- **D8 — `add_fmu`**: the new node is placed right of the right-most node (its right edge plus a gap), at the top
+  of the nodes; `(0, 0)` for the first one. No change of the MCP API.
+- **D9 — Confirmation in the skills**: a request that names the output file is **not** a confirmation. `fmu-edit`
+  and `fmu-container` always show the change (the mapping, the assembly and the output path) and wait for an
+  explicit yes before `rename_ports`, `remove_ports`, `save_as_fmu`...
+- **D10 — Remoting binaries**: the error message and `remoting.md` give both sources of `client_sm.dll` /
+  `server_sm.exe`: built on Windows (CMake presets of `remoting/`) or a released package of the toolbox (PyPI). The
+  help of `-add-remoting-*` / `-add-frontend-*` is kept as it is; the darwin64 binaries are left as they are.
+- **D11 — Pre-release**: `V2.1rc1` once F1 to F3, O1 and the documentation audit are done; `V2.1` after a short
+  check of the package.
+
+Still to be asked when step 4 has run: if PySide6 6.12.0 is excluded, for macOS only (environment marker) or
+everywhere.
 
 ---
 
@@ -172,14 +185,16 @@ repository and push by the user.*
 
 ### Step 2 — F1: place the nodes added by `add_fmu` (D8)
 
-- `mcp_bridge.py` (`_add_fmu_impl`): a free position according to D8, given to `add_node`.
+- `mcp_bridge.py` (`_add_fmu_impl`): position right of the right-most node of the scene (D8), given to
+  `add_node(fmu_path, x, y)`.
 - Test (`tests/gui`): three `add_fmu` give three nodes at three different, non-overlapping places.
 
 Commit message: `AI Assistant: add_fmu places the new node at a free spot of the canvas`
 
 ### Step 3 — F2: confirmation in the skills (D9)
 
-- `fmu-edit/SKILL.md` and `fmu-container/SKILL.md` according to D9; `tests/unit/test_agent_skills.py` if it checks
+- `fmu-edit/SKILL.md` and `fmu-container/SKILL.md`: "even when the request names the output file, show the change
+  and wait for an explicit yes" (D9); `tests/unit/test_agent_skills.py` if it checks
   their text; `tools/build_skill_zips.py` run again if the zips are committed.
 - Check by hand with Claude Code, both requests of capsule 52, in English and in French.
 
@@ -197,13 +212,13 @@ Commit message: `PySide6 6.12.0: check boxes checked on macOS 27` (or `PySide6 6
 
 ### Step 5 — F3: remoting binaries (D10)
 
-- `remoting.py:68`: error message according to D10; `help.py:46-58` according to D10.
+- `remoting.py:68`: the error message gives both sources of the binary (D10). `help.py` unchanged.
 - `docs/user-guide/fmutool/remoting.md`: where the Windows binaries come from.
 - Test of the message (FMU with `win32` binaries, `resources/win64` without `client_sm.dll`, through `monkeypatch`).
 
 Commit message: `remoting: say where the Windows binaries come from when one is missing`
 
-### Step 6 — Documentation merged after the audit (O2, D4) — only if D4 keeps it
+### Step 6 — Documentation merged after the audit (O2, D4)
 
 - Each entry of `CHANGELOG.md` added since 16 November 2026 searched in the user guide; gaps fixed.
 - `tools/screenshots.py` run again (PySide6 according to step 4), the images compared with the committed ones, each
@@ -211,9 +226,10 @@ Commit message: `remoting: say where the Windows binaries come from when one is 
 
 Commit message: `Doc: features merged after the audit of 16 November 2026; screenshots made again`
 
-### Step 7 — Pre-release (D11) — only if D11 keeps it
+### Step 7 — Pre-release `V2.1rc1` (D11)
 
-- Tag by the user (`tools/check_release_tag.py`), package checked on TestPyPI / PyPI as for `V2.1a2`.
+- Tag `V2.1rc1` by the user (`tools/check_release_tag.py`), package checked on TestPyPI / PyPI as for `V2.1a2`.
+- Fixes found on the rc: one commit each, before step 8.
 
 ### Step 8 — Minimum version 2.1 (O3, D5)
 
@@ -224,13 +240,15 @@ Commit message: `Agent skills: they need fmu-manipulation-toolbox 2.1`
 
 ### Step 9 — Launcher screenshot (O4, D6)
 
-- According to D6; the image checked (version `2.1`, nothing else changed).
+- `tools/screenshots.py`: option forcing the displayed version (D6), used for `docs/gui-launcher.png` only; the
+  image checked (version `2.1`, nothing else changed).
 
 Commit message: `Screenshot of the launcher with version 2.1`
 
 ### Step 10 — LinkedIn PDF (O5, D7) — no commit in the toolbox
 
-- According to D7, into `fmu_manipulation_communication/release-2.1/linkedin/`; committed there.
+- `python tools/make_carousel.py --linkedin --out ~/Devel/fmu_manipulation_communication/release-2.1/linkedin`
+  (needs `pip install segno`); committed there.
 
 ### Step 11 — User documentation, changelog
 
