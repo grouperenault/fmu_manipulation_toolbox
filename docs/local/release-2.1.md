@@ -270,6 +270,8 @@ Commit message: `Agent skills: they need fmu-manipulation-toolbox 2.1`
 
 ### Step 9 — Launcher screenshot (O4, D6)
 
+*Done (11 December 2026): `tools/screenshots.py --launcher-version 2.1 launcher`; only the line of the version changed in `docs/gui-launcher.png`.*
+
 - `tools/screenshots.py`: option forcing the displayed version (D6), used for `docs/gui-launcher.png` only; the
   image checked (version `2.1`, nothing else changed).
 
