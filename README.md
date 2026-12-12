@@ -77,7 +77,7 @@ With Claude Code, the `fmutool` plugin adds skills to inspect FMUs, edit their i
 ([Agent skills](docs/user-guide/agent-skills.md)); they need version 2.1 or later of the toolbox:
 
 ```
-/plugin install fmutool --marketplace grouperenault/fmutool
+/plugin install fmutool --marketplace grouperenault/fmu_manipulation_toolbox
 ```
 
 

@@ -39,7 +39,7 @@ fmutool-agent list-tools             # the same tools, as a command line
 In Claude Code:
 
 ```
-/plugin marketplace add grouperenault/fmutool
+/plugin marketplace add grouperenault/fmu_manipulation_toolbox
 /plugin install fmutool@fmutool
 ```
 

@@ -220,7 +220,7 @@ Changes since 2.0, with the same legend as 2.0.
   by the extension of the path; `add_link` is removed, `add_links` takes one link or several (a rejected link is
   reported in `failed`, not as an error).
 - 🟢 **ADDED** **agent skills**: a Claude Code plugin (the repository is a marketplace:
-  `/plugin marketplace add grouperenault/fmutool`) with the skills `fmu-inspect`, `fmu-edit` and
+  `/plugin marketplace add grouperenault/fmu_manipulation_toolbox`) with the skills `fmu-inspect`, `fmu-edit` and
   `fmu-container`, which drive the MCP server, or `fmutool-agent` without it; `tools/build_skill_zips.py` builds
   them for claude.ai. They need the toolbox 2.1 or later (`compatibility` field), and check it by the tools
   available. See [Agent skills](docs/user-guide/agent-skills.md).

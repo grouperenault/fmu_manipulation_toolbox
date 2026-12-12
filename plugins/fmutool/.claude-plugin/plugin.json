@@ -7,7 +7,7 @@
     "email": "Nicolas.LAURENT@Renault.com"
   },
   "homepage": "https://grouperenault.github.io/fmu_manipulation_toolbox/user-guide/agent-skills/",
-  "repository": "https://github.com/grouperenault/fmutool",
+  "repository": "https://github.com/grouperenault/fmu_manipulation_toolbox",
   "license": "BSD-2-Clause",
   "keywords": [
     "FMI",

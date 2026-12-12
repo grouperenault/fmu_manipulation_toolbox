@@ -198,8 +198,13 @@ def code(p: QPainter, rect: QRectF, lines: list[tuple[str, str]]) -> float:
     path.addRoundedRect(rect, 22, 22)
     p.fillPath(path, PANEL)
     y = rect.y() + 34
+    width = rect.width() - 68
     for command, comment in lines:
-        text(p, QRectF(rect.x() + 34, y, rect.width() - 68, 50), command, 27, LIGHT["green"], family=MONO)
+        # A command stays on one line: a long one is written smaller rather than wrapped over its comment.
+        size = 27
+        while size > 18 and QFontMetricsF(font(size, family=MONO)).horizontalAdvance(command) > width:
+            size -= 1
+        text(p, QRectF(rect.x() + 34, y + (27 - size), width, 50), command, size, LIGHT["green"], family=MONO)
         text(p, QRectF(rect.x() + 34, y + 40, rect.width() - 68, 50), comment, 22, MUTED)
         y += 98
     return rect.bottom()
@@ -415,7 +420,7 @@ def skills(p, n, total):
     y = title_block(p, 110, "NEW · AI AGENTS", PURPLE, "Agent skills for Claude Code",
                     "Three skills drive the toolbox: fmu-inspect, fmu-edit and fmu-container.")
     y = code(p, QRectF(MARGIN, y, W - 2 * MARGIN, 2 * 98 + 40), [
-        ("/plugin marketplace add grouperenault/fmutool", "the repository is a plugin marketplace"),
+        ("/plugin marketplace add grouperenault/fmu_manipulation_toolbox", "the repository is a plugin marketplace"),
         ("/plugin install fmutool@fmutool", "the skills, ready to use"),
     ]) + 40
     y = bubble(p, QRectF(MARGIN + 120, y, W - 2 * MARGIN - 120, 0),
