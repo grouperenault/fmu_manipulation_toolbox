@@ -181,12 +181,14 @@ def box(p: QPainter, rect: QRectF, title: str, subtitle: str, fill: QColor):
 
 
 def arrow(p: QPainter, start: float, end: float, y: float, color: QColor):
+    """Horizontal arrow from `start` to `end`, its head at `end`: left to right, or right to left."""
+    direction = 1 if end >= start else -1
     p.setPen(QPen(color, 5))
-    p.drawLine(QPointF(start, y), QPointF(end - 20, y))
+    p.drawLine(QPointF(start, y), QPointF(end - 20 * direction, y))
     head = QPainterPath()
     head.moveTo(end, y)
-    head.lineTo(end - 28, y - 16)
-    head.lineTo(end - 28, y + 16)
+    head.lineTo(end - 28 * direction, y - 16)
+    head.lineTo(end - 28 * direction, y + 16)
     head.closeSubpath()
     p.fillPath(head, color)
 
