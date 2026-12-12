@@ -305,7 +305,7 @@ def ls_bus(p, n, total):
         "CAN · LIN · FlexRay · Ethernet", PURPLE)
     y = outer.bottom() + 50
     bullets(p, y, ["Up to FMI-LS-BUS 1.3.0-rc.1, every time-based clock",
-                   "Datalog → PCAPNG, read by Wireshark without plugin",
+                   "Datalog → PCAPNG for Wireshark",
                    "fmutool -check applies the LS-BUS rules"], LIGHT["purple"], size=31, spacing=16)
 
 
