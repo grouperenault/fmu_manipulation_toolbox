@@ -245,6 +245,8 @@ Changes since 2.0, with the same legend as 2.0.
 
 ## fmutool and the Python API
 
+- 🟢 **ADDED** checker: an FMI-3 FMU has exactly one variable with `causality="independent"` (FMI-3 §2.4.7.4); FMPy
+  refuses an FMU without it ("Exactly one independent variable must be defined").
 - 🟢 **ADDED** checker: `<InitialUnknowns>` / `<InitialUnknown>` must list the outputs with `initial="calculated"`
   or `"approx"` (clocks and clocked variables excepted, as the Reference FMUs do) and no output with
   `initial="exact"` (FMI-2 §2.2.8, FMI-3 §2.4.8).

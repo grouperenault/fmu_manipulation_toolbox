@@ -32,7 +32,13 @@ def fmi2(variables: str, structure: str = "") -> bytes:
             f'</fmiModelDescription>').encode()
 
 
-def fmi3(variables: str, structure: str = "") -> bytes:
+# The independent variable FMI-3 requires (§2.4.7.4), added by `fmi3()` unless `independent=False`.
+TIME_3 = '<Float64 name="time" valueReference="0" causality="independent" variability="continuous"/>'
+
+
+def fmi3(variables: str, structure: str = "", independent: bool = True) -> bytes:
+    if independent and 'causality="independent"' not in variables:
+        variables = TIME_3 + variables
     return (f'<fmiModelDescription fmiVersion="3.0" modelName="m" instantiationToken="{{x}}">'
             f'<CoSimulation modelIdentifier="m"/><ModelVariables>{variables}</ModelVariables>'
             f'<ModelStructure>{structure}</ModelStructure></fmiModelDescription>').encode()
@@ -98,6 +104,12 @@ def test_initial_unknowns_leave_out_the_exact_outputs_and_the_clocked_ones():
      "Name 'y' is used by several variables or aliases"),
     (fmi3('<Float64 name="x" valueReference="1"/><Float64 name="y" valueReference="1"/>'),
      "valueReference 1 is used by 'x' and 'y'"),
+    # exactly one independent variable (FMI-3 only)
+    (fmi3('<Float64 name="y" valueReference="1" causality="output"/>', '<Output valueReference="1"/>',
+          independent=False),
+     "Exactly one variable must have causality='independent', none has"),
+    (fmi3(TIME_3 + '<Float64 name="t2" valueReference="1" causality="independent" variability="continuous"/>'),
+     "Exactly one variable must have causality='independent', found: time, t2"),
     # causality / variability
     (fmi2(sv("p", 1, '<Real start="1"/>', causality="parameter", variability="continuous")),
      "causality='parameter' and variability='continuous' cannot be combined"),
@@ -161,6 +173,11 @@ def test_initial_unknowns_leave_out_the_exact_outputs_and_the_clocked_ones():
 def test_rule_is_reported(descriptor, message):
     errors = semantic_errors(descriptor)
     assert any(message in error for error in errors), errors
+
+
+def test_independent_variable_is_optional_in_fmi2():
+    """FMI-2 §2.2.7: without an independent variable, `time` is implicit."""
+    assert semantic_errors(fmi2(sv("u", 1, '<Real start="0"/>', causality="input"))) == []
 
 
 def test_clocks_have_no_start_rule():

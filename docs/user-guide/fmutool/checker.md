@@ -8,6 +8,8 @@ custom checkers.
 - `OperationSemanticCheck` checks the rules of the standard that the schema cannot express (FMI-2.0.5
   §2.2.7–2.2.8, FMI-3.0.2 §2.4.7–2.4.8). Each message cites the section of the standard:
     - variable names (and FMI-3 aliases) are unique; FMI-3 value references are unique;
+    - exactly one FMI-3 variable has `causality="independent"` (usually `time`); FMI-2 allows none, `time` being
+      then implicit;
     - allowed combinations of `causality` and `variability`; only `Real` / `Float32` / `Float64` variables
       can be `continuous`;
     - allowed values of `initial`, and presence or absence of a `start` value;
