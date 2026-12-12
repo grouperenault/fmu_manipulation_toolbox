@@ -40,7 +40,7 @@ In Claude Code:
 
 ```
 /plugin marketplace add grouperenault/fmu_manipulation_toolbox
-/plugin install fmutool@fmutool
+/plugin install fmu-manipulation-toolbox@fmutool
 ```
 
 Restart Claude Code, then check:
@@ -256,14 +256,14 @@ It gives back the FMUs it wrote as files to download.
 ## With other agents
 
 Any agent able to read files and run commands can use the skills: they are Markdown files
-(`plugins/fmutool/skills/*/SKILL.md`, and the shared `plugins/fmutool/references/fmi-reference.md`). Point the
+(`plugins/fmu-manipulation-toolbox/skills/*/SKILL.md`, and the shared `plugins/fmu-manipulation-toolbox/references/fmi-reference.md`). Point the
 agent at them in its instructions, for example in an `AGENTS.md` file:
 
 ```markdown
 For any request about FMUs (.fmu files), first read the matching skill and follow it:
-- inspect an FMU: plugins/fmutool/skills/fmu-inspect/SKILL.md
-- rename, remove or filter ports: plugins/fmutool/skills/fmu-edit/SKILL.md
-- build an FMU container: plugins/fmutool/skills/fmu-container/SKILL.md
+- inspect an FMU: plugins/fmu-manipulation-toolbox/skills/fmu-inspect/SKILL.md
+- rename, remove or filter ports: plugins/fmu-manipulation-toolbox/skills/fmu-edit/SKILL.md
+- build an FMU container: plugins/fmu-manipulation-toolbox/skills/fmu-container/SKILL.md
 ```
 
 An agent with an MCP client can also be given the server directly (`fmutool-mcp`, see

@@ -421,7 +421,7 @@ def skills(p, n, total):
                     "Three skills drive the toolbox: fmu-inspect, fmu-edit and fmu-container.")
     y = code(p, QRectF(MARGIN, y, W - 2 * MARGIN, 2 * 98 + 40), [
         ("/plugin marketplace add grouperenault/fmu_manipulation_toolbox", "the repository is a plugin marketplace"),
-        ("/plugin install fmutool@fmutool", "the skills, ready to use"),
+        ("/plugin install fmu-manipulation-toolbox@fmutool", "the skills, ready to use"),
     ]) + 40
     y = bubble(p, QRectF(MARGIN + 120, y, W - 2 * MARGIN - 120, 0),
                "Remove the fixed parameters of model.fmu, then rename its outputs from names.csv.",

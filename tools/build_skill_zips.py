@@ -5,7 +5,7 @@ or to use with the Claude API.
     python tools/build_skill_zips.py                  # into dist/skills/
     python tools/build_skill_zips.py --output out/    # elsewhere
 
-The plugin (`plugins/fmutool/`) is the only source of the skills. A skill of the plugin links to the shared
+The plugin (`plugins/fmu-manipulation-toolbox/`) is the only source of the skills. A skill of the plugin links to the shared
 reference as `../../references/<file>`; a `.zip` holds one skill only, so the referenced files are copied into it,
 under `references/`, and the links rewritten. Not shipped; checked by `tests/unit/test_agent_skills.py`.
 """
@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGIN = ROOT / "plugins" / "fmutool"
+PLUGIN = ROOT / "plugins" / "fmu-manipulation-toolbox"
 
 #: Links of a skill to the shared references of the plugin.
 SHARED_LINK = re.compile(r"\]\(\.\./\.\./references/([^)]+)\)")

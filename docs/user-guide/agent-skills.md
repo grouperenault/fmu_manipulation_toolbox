@@ -44,10 +44,10 @@ The repository is a plugin marketplace. In Claude Code:
 
 ```
 /plugin marketplace add grouperenault/fmu_manipulation_toolbox
-/plugin install fmutool@fmutool
+/plugin install fmu-manipulation-toolbox@fmutool
 ```
 
-(With Claude Code 2.1.275 or later, `/plugin install fmutool --marketplace grouperenault/fmu_manipulation_toolbox` does both.)
+(With Claude Code 2.1.275 or later, `/plugin install fmu-manipulation-toolbox --marketplace grouperenault/fmu_manipulation_toolbox` does both.)
 
 The plugin brings the three skills and declares the MCP server: `fmutool-mcp` must be on the `PATH` of Claude
 Code, e.g. installed in the active virtual environment. When it is not, the skills fall back on `fmutool-agent`,

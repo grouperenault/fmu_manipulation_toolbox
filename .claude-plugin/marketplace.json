@@ -9,8 +9,8 @@
   },
   "plugins": [
     {
-      "name": "fmutool",
-      "source": "./plugins/fmutool",
+      "name": "fmu-manipulation-toolbox",
+      "source": "./plugins/fmu-manipulation-toolbox",
       "description": "Inspect FMUs, edit their interface (rename, remove, filter ports by causality, type or variability) and assemble them into FMU containers, with the FMU Manipulation Toolbox."
     }
   ]

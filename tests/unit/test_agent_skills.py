@@ -1,4 +1,4 @@
-"""The Claude Code plugin and its skills (`plugins/fmutool/`).
+"""The Claude Code plugin and its skills (`plugins/fmu-manipulation-toolbox/`).
 
 The skills are instructions, not code: these tests keep them true. The
 manifests are valid, the skills well formed, their links resolve, every tool
@@ -25,7 +25,7 @@ from fmu_manipulation_toolbox.cli.fmutool_agent import check_arguments, run
 pytestmark = [pytest.mark.unit]
 
 ROOT = Path(__file__).resolve().parents[2]
-PLUGIN = ROOT / "plugins" / "fmutool"
+PLUGIN = ROOT / "plugins" / "fmu-manipulation-toolbox"
 SKILLS = sorted(path.parent.name for path in (PLUGIN / "skills").glob("*/SKILL.md"))
 
 #: Prefixes of the tool names, to find the tools a skill names between backticks.
@@ -216,7 +216,7 @@ def test_a_skill_declares_the_version_it_needs(name):
     assert "`save_assembly`" in text and "save_assembly" in TOOLS
 
 
-@pytest.mark.parametrize("path", [f"plugins/fmutool/skills/{name}/SKILL.md" for name in SKILLS] + list(INSTALL_PAGES))
+@pytest.mark.parametrize("path", [f"plugins/fmu-manipulation-toolbox/skills/{name}/SKILL.md" for name in SKILLS] + list(INSTALL_PAGES))
 def test_every_installation_asks_for_that_version(path):
     text = (ROOT / path).read_text(encoding="utf-8")
     commands = re.findall(r"pip install[^`\n]*fmu-manipulation-toolbox[^`\n]*", text)
