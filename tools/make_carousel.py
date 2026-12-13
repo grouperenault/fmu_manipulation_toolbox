@@ -229,8 +229,11 @@ def qr_code(p: QPainter, rect: QRectF, url: str):
                                   module + 0.5, module + 0.5))
 
 
-def title_block(p, y, kick, kick_color, title, subtitle=None):
+def title_block(p, y, kick, kick_color, title, subtitle=None, purpose=None, purpose_color=MUTED):
+    """The kicker, then *purpose* (what a standard is for), the title and the subtitle."""
     y = kicker(p, y, kick, kick_color) + 34
+    if purpose:
+        y += text(p, QRectF(MARGIN, y, W - 2 * MARGIN, 300), purpose, 28, purpose_color) + 30
     y += text(p, QRectF(MARGIN, y, W - 2 * MARGIN, 300), title, 60, bold=True) + 26
     if subtitle:
         y += text(p, QRectF(MARGIN, y, W - 2 * MARGIN, 300), subtitle, 32, MUTED) + 40
@@ -310,17 +313,18 @@ def ls_bus(p, n, total):
     background(p, PURPLE, n, total)
     y = title_block(p, 110, "NEW · FMI-LS-BUS", PURPLE, "A whole network in one FMU",
                     "CAN, LIN, FlexRay and Ethernet: the nodes and the Bus Simulation simulated together in a "
-                    "container.")
-    outer = QRectF(MARGIN, y + 10, W - 2 * MARGIN, 450)
+                    "container.",
+                    "The FMI standard that lets FMUs exchange network frames over a simulated bus, not only signals.", LIGHT["purple"])
+    outer = QRectF(MARGIN, y + 10, W - 2 * MARGIN, 420)
     dashed_frame(p, outer, LIGHT["purple"], "network.fmu")
     gap = 40
     width = (outer.width() - 2 * 30 - 2 * gap) / 3
-    top = outer.y() + 100
+    top = outer.y() + 90
     for rank in range(3):
         left = outer.x() + 30 + rank * (width + gap)
-        box(p, QRectF(left, top, width, 130), f"Node {rank + 1}", "ECU model", BLUE)
-        both_ways(p, left + width / 2, top + 138, top + 222, LIGHT["purple"])
-    box(p, QRectF(outer.x() + 30, top + 230, outer.width() - 60, 110), "Bus Simulation",
+        box(p, QRectF(left, top, width, 120), f"Node {rank + 1}", "ECU model", BLUE)
+        both_ways(p, left + width / 2, top + 128, top + 192, LIGHT["purple"])
+    box(p, QRectF(outer.x() + 30, top + 200, outer.width() - 60, 110), "Bus Simulation",
         "CAN · LIN · FlexRay · Ethernet", PURPLE)
     y = outer.bottom() + 50
     bullets(p, y, ["Up to FMI-LS-BUS 1.3.0-rc.1, every time-based clock",
@@ -331,16 +335,18 @@ def ls_bus(p, n, total):
 def ls_xcp(p, n, total):
     background(p, PURPLE, n, total)
     y = title_block(p, 110, "NEW · FMI-LS-XCP", PURPLE, "Measure and calibrate inside a container",
-                    "The XCP services of the embedded FMUs are forwarded: your MCD tool connects to each of them.")
+                    "The XCP services of the embedded FMUs are forwarded: your MCD tool connects to each of them.",
+                    "The FMI standard for FMUs that carry an XCP slave and its A2L file, measured and calibrated "
+                    "like a real ECU.", LIGHT["purple"])
     top = y + 10
-    tool = QRectF(MARGIN, top + 140, 260, 170)
+    tool = QRectF(MARGIN, top + 115, 260, 170)
     box(p, tool, "MCD tool", "XCP master", PANEL)
-    outer = QRectF(MARGIN + 380, top, W - 2 * MARGIN - 380, 450)
+    outer = QRectF(MARGIN + 380, top, W - 2 * MARGIN - 380, 400)
     dashed_frame(p, outer, LIGHT["purple"], "container.fmu")
     for rank, (name, port) in enumerate((("engine.fmu", "XCP :5555 · A2L"), ("gearbox.fmu", "XCP :5556 · A2L"))):
-        rect = QRectF(outer.x() + 30, outer.y() + 100 + rank * 170, outer.width() - 60, 140)
+        rect = QRectF(outer.x() + 30, outer.y() + 90 + rank * 150, outer.width() - 60, 125)
         box(p, rect, name, port, BLUE)
-        middle = rect.y() + 70
+        middle = rect.y() + 62
         p.setPen(QPen(LIGHT["purple"], 4))
         p.drawLine(QPointF(tool.right() + 10, tool.center().y()), QPointF(tool.right() + 60, middle))
         arrow(p, tool.right() + 60, rect.left() - 10, middle, LIGHT["purple"])
@@ -354,8 +360,10 @@ def ls_ref(p, n, total):
     background(p, GREEN, n, total)
     y = title_block(p, 110, "NEW · FMI-LS-REF", GREEN, "Check the results, not only the XML",
                     "fmutool -check replays the experiments shipped in the FMU and compares its outputs with the "
-                    "references.")
-    plot = QRectF(MARGIN, y + 10, W - 2 * MARGIN, 330)
+                    "references.",
+                    "The FMI standard for FMUs that ship reference experiments and their expected results.",
+                    LIGHT["green"])
+    plot = QRectF(MARGIN, y + 10, W - 2 * MARGIN, 270)
     path = QPainterPath()
     path.addRoundedRect(plot, 22, 22)
     p.fillPath(path, PANEL)
