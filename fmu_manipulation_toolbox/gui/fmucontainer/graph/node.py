@@ -3,20 +3,30 @@
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QPointF, QRectF
-from PySide6.QtGui import QPainter, QPainterPath, QPen, QBrush, QColor, QFontMetrics, QPixmap, QImage
-from PySide6.QtWidgets import QGraphicsRectItem, QGraphicsTextItem, QGraphicsItem, QStyleOptionGraphicsItem
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem, QStyleOptionGraphicsItem
 
+from fmu_manipulation_toolbox.container import ArrayAggregate
+from fmu_manipulation_toolbox.gui.helper import crop_transparent_border, get_fmu_icon_path, load_scaled_pixmap
 from fmu_manipulation_toolbox.operations import FMU, ModelVariable, OperationAbstract
 from fmu_manipulation_toolbox.terminals import Terminals
-from fmu_manipulation_toolbox.container import ArrayAggregate
-from fmu_manipulation_toolbox.gui.helper import load_scaled_pixmap, crop_transparent_border, get_fmu_icon_path
 
 from .constants import (
-    NODE_MIN_WIDTH, NODE_TITLE_HEIGHT, NODE_PORT_SPACING, NODE_CORNER_RADIUS,
-    NODE_ICON_SIZE, NODE_ICON_MARGIN,
-    COLOR_NODE_BG, COLOR_NODE_TITLE_BG, COLOR_NODE_BORDER, COLOR_NODE_SELECTED,
-    COLOR_TEXT, FONT_TITLE, COLOR_NODE_SIGNAL_TITLE_BG, COLOR_NODE_ME_TITLE_BG
+    COLOR_NODE_BG,
+    COLOR_NODE_BORDER,
+    COLOR_NODE_ME_TITLE_BG,
+    COLOR_NODE_SELECTED,
+    COLOR_NODE_SIGNAL_TITLE_BG,
+    COLOR_NODE_TITLE_BG,
+    COLOR_TEXT,
+    FONT_TITLE,
+    NODE_CORNER_RADIUS,
+    NODE_ICON_MARGIN,
+    NODE_ICON_SIZE,
+    NODE_MIN_WIDTH,
+    NODE_PORT_SPACING,
+    NODE_TITLE_HEIGHT,
 )
 
 
@@ -65,11 +75,17 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
         self.fmu_port_details: dict[str, dict[str, str]] = {}
         self.fmu_start_values: dict[str, str] = {}
         self.user_start_values: dict[str, str] = {}
-        self.user_exposed_outputs: dict[str, bool] = {}
-        self.user_exposed_inputs: dict[str, bool] = {}
+        # Exposed ports: the name under which the container exposes each port, None when it is not exposed.
+        self.user_exposed_outputs: dict[str, str | None] = {}
+        self.user_exposed_inputs: dict[str, str | None] = {}
+        # Names under which the container holding the node exposes its ports in the loaded assembly, by
+        # ("input" | "output", port): reused by the routing of the links that cross the container.
+        self.container_port_names: dict[tuple[str, str], str] = {}
         self.fmu_step_size: str | None = None
         # Whether the FMU can handle a variable communication step size (Co-Simulation takes precedence).
         self.fmu_variable_step_size: bool = False
+        # Whether fmu_step_size is the fixedInternalStepSize of an FMI-3 FMU (it takes precedence over stepSize).
+        self.fmu_fixed_internal_step_size: bool = False
         self.fmu_generator: str = ""
         self.fmu_fmi_version: int | None = None
         # FMI kind advertised by the FMU descriptor.
@@ -228,11 +244,20 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
             self.fmu_fmi_version = 3
 
     def experiment_attrs(self, attrs):
-        self.fmu_step_size = attrs.get("stepSize", "")
+        if not self.fmu_fixed_internal_step_size:
+            self.fmu_step_size = attrs.get("stepSize", "")
 
     def cosimulation_attrs(self, attrs):
         self.fmu_is_cosimulation = True
         self.fmu_variable_step_size = attrs.get("canHandleVariableCommunicationStepSize", "false") == "true"
+        if self.fmu_fmi_version == 3 and "fixedInternalStepSize" in attrs:
+            self.fmu_step_size = attrs["fixedInternalStepSize"]
+            self.fmu_fixed_internal_step_size = True
+
+    @property
+    def fmu_imposes_step_size(self) -> bool:
+        """Whether the step of the FMU constrains the step of its container (see `EmbeddedFMU.imposes_step_size`)."""
+        return self.fmu_fixed_internal_step_size or not self.fmu_variable_step_size
 
     def modelexchange_attrs(self, attrs):
         self.fmu_is_model_exchange = True
@@ -269,7 +294,7 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
 
     def closure(self):
         for terminal in Terminals(self.fmu.tmp_directory):
-            self.fmu_terminal_names.append(terminal.name)
+            self.fmu_terminal_names.append(terminal.path)
 
         # For FMI-2 FMUs, expose contiguous families of scalar ports named
         # `basename[k]` or `basename[i,j,...]` (Modelica-style comma notation)
@@ -426,6 +451,7 @@ class NodeItem(QGraphicsRectItem, OperationAbstract):
         self.fmu_array_aggregate_elements.clear()
         self.fmu_step_size = None
         self.fmu_variable_step_size = False
+        self.fmu_fixed_internal_step_size = False
         self.fmu_generator = ""
         self.fmu_fmi_version = None
         self.fmu_is_model_exchange = False
@@ -538,8 +564,9 @@ class ConfigurationNode(NodeItem):
         self.fmu_port_details: dict[str, dict[str, str]] = {}
         self.fmu_start_values: dict[str, str] = {}
         self.user_start_values: dict[str, str] = {}
-        self.user_exposed_outputs: dict[str, bool] = {}
-        self.user_exposed_inputs: dict[str, bool] = {}
+        # Exposed ports: the name under which the container exposes each port, None when it is not exposed.
+        self.user_exposed_outputs: dict[str, str | None] = {}
+        self.user_exposed_inputs: dict[str, str | None] = {}
         self.fmu_step_size: str | None = None
         self.fmu_generator: str = ""
         self.fmu_fmi_version: int | None = None

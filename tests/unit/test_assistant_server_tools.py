@@ -14,13 +14,15 @@ pytestmark = [pytest.mark.unit]
 fastmcp = pytest.importorskip("fastmcp", reason="the optional `mcp` extra is not installed")
 
 from fastmcp.exceptions import ToolError  # noqa: E402
+
+from _helpers.assistant_bridge import FakeBridge, call_tool, fmu_file, input_schema, inventory, run  # noqa: E402
 from fmu_manipulation_toolbox.assistant import PathPolicy, PathValidationError, build_server  # noqa: E402
 from fmu_manipulation_toolbox.assistant.bridge import SUPPORTED_FMI_VERSIONS  # noqa: E402
 from fmu_manipulation_toolbox.assistant.models import (  # noqa: E402
-    DEFAULT_PORT_LIMIT, MAX_DESCRIPTION_LENGTH, MAX_PORT_LIMIT,
+    DEFAULT_PORT_LIMIT,
+    MAX_DESCRIPTION_LENGTH,
+    MAX_PORT_LIMIT,
 )
-
-from _helpers.assistant_bridge import FakeBridge, call_tool, fmu_file, input_schema, inventory, run  # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
@@ -34,8 +36,8 @@ def test_tools_are_forwarded_to_the_bridge(tmp_path):
         async with fastmcp.Client(build_server(bridge)) as client:
             await client.call_tool("add_fmu", {"path": str(first)})
             await client.call_tool("add_fmu", {"path": str(second)})
-            await client.call_tool("add_link", {"from_fmu": "a.fmu", "from_port": "y",
-                                                "to_fmu": "b.fmu", "to_port": "u"})
+            await client.call_tool("add_links", {"links": [{"from_fmu": "a.fmu", "from_port": "y",
+                                                "to_fmu": "b.fmu", "to_port": "u"}]})
             return await client.call_tool("list_fmus", {})
 
     result = run(scenario())
@@ -236,7 +238,7 @@ def test_save_as_fmu_rejects_unsupported_fmi_versions(tmp_path, fmi_version):
             return await client.call_tool("save_as_fmu", {"path": str(tmp_path / "out.fmu"),
                                                           "fmi_version": fmi_version})
 
-    with pytest.raises(Exception):
+    with pytest.raises(ToolError):
         run(scenario())
     # The request must be rejected *before* reaching the backend.
     assert not any(call[0] == "save_as_fmu" for call in bridge.calls)
@@ -316,8 +318,8 @@ def test_analyze_assembly_summarises_and_lints(data_dir):
 
 def test_analyze_assembly_lints_the_ports_with_the_builder(tmp_path):
     """Through the headless bridge (flat assembly): a wired assembly passes the builder."""
-    from fmu_manipulation_toolbox.assistant.headless import HeadlessAssemblyBridge
     from _helpers.mcp_budget import make_fmu
+    from fmu_manipulation_toolbox.assistant.headless import HeadlessAssemblyBridge
 
     make_fmu(tmp_path / "a.fmu", outputs=["y"])
     make_fmu(tmp_path / "b.fmu", inputs=["y", "free"], outputs=["z"])
@@ -327,8 +329,8 @@ def test_analyze_assembly_lints_the_ports_with_the_builder(tmp_path):
         async with fastmcp.Client(server) as client:
             for name in ("a.fmu", "b.fmu"):
                 await client.call_tool("add_fmu", {"path": str(tmp_path / name)})
-            await client.call_tool("add_link", {"from_fmu": "a.fmu", "from_port": "y",
-                                                "to_fmu": "b.fmu", "to_port": "y"})
+            await client.call_tool("add_links", {"links": [{"from_fmu": "a.fmu", "from_port": "y",
+                                                "to_fmu": "b.fmu", "to_port": "y"}]})
             return (await client.call_tool("analyze_assembly", {"mode": "lint"})).data
 
     report = run(scenario())
@@ -429,12 +431,12 @@ def test_unsetting_a_start_value_that_was_never_set_is_reported():
 # --------------------------------------------------------------------------- #
 #                              write guard-rails                              #
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("tool, name", [("save_as_json", "out.csv"),
-                                        ("save_as_json", "out.fmu"),
+@pytest.mark.parametrize("tool, name", [("save_assembly", "out.csv"),
+                                        ("save_assembly", "out.fmu"),
                                         ("save_as_fmu", "out.json"),
                                         ("save_as_fmu", "out.txt")])
 def test_saving_rejects_a_foreign_extension(tmp_path, tool, name):
-    """A file is only written with the extension of its format: `save_as_json`
+    """A file is only written with the extension of its format: `save_assembly`
     must not overwrite a versioned `.csv` file, for instance."""
     bridge = FakeBridge()
     with pytest.raises(Exception, match="must end with"):
@@ -442,7 +444,7 @@ def test_saving_rejects_a_foreign_extension(tmp_path, tool, name):
     assert not bridge.calls
 
 
-@pytest.mark.parametrize("tool, name", [("save_as_json", "out.json"),
+@pytest.mark.parametrize("tool, name", [("save_assembly", "out.json"),
                                         ("save_as_fmu", "out.fmu")])
 def test_saving_refuses_to_overwrite_by_default(tmp_path, tool, name):
     existing = tmp_path / name
@@ -456,7 +458,7 @@ def test_saving_refuses_to_overwrite_by_default(tmp_path, tool, name):
     assert existing.read_text() == "precious"
 
 
-@pytest.mark.parametrize("tool, name", [("save_as_json", "out.json"),
+@pytest.mark.parametrize("tool, name", [("save_assembly", "out.json"),
                                         ("save_as_fmu", "out.fmu")])
 def test_saving_overwrites_when_explicitly_allowed(tmp_path, tool, name):
     existing = tmp_path / name
@@ -470,8 +472,8 @@ def test_saving_overwrites_when_explicitly_allowed(tmp_path, tool, name):
 
 
 def test_saving_rejects_a_missing_directory(tmp_path):
-    with pytest.raises(Exception, match="Directory does not exist"):
-        call_tool(FakeBridge(), "save_as_json", {"path": str(tmp_path / "nope" / "out.json")})
+    with pytest.raises(Exception, match="Directory .* does not exist."):
+        call_tool(FakeBridge(), "save_assembly", {"path": str(tmp_path / "nope" / "out.json")})
 
 
 def test_add_fmu_rejects_a_missing_file(tmp_path):
@@ -500,10 +502,10 @@ def test_paths_outside_the_allowed_root_are_rejected(tmp_path):
     bridge = FakeBridge()
 
     with pytest.raises(Exception, match="outside the allowed directory"):
-        call_tool(bridge, "save_as_json", {"path": str(outside / "out.json")}, policy=policy)
+        call_tool(bridge, "save_assembly", {"path": str(outside / "out.json")}, policy=policy)
     assert not bridge.calls
 
-    result = call_tool(bridge, "save_as_json", {"path": str(allowed / "out.json")}, policy=policy)
+    result = call_tool(bridge, "save_assembly", {"path": str(allowed / "out.json")}, policy=policy)
     assert result.data == str((allowed / "out.json").resolve())
 
 
@@ -513,7 +515,7 @@ def test_traversal_out_of_the_allowed_root_is_rejected(tmp_path):
     policy = PathPolicy(root=allowed)
 
     with pytest.raises(Exception, match="outside the allowed directory"):
-        call_tool(FakeBridge(), "save_as_json",
+        call_tool(FakeBridge(), "save_assembly",
               {"path": str(allowed / ".." / "escaped.json")}, policy=policy)
 
 
@@ -540,15 +542,15 @@ def test_scenario_assemble_two_fmus_and_export_json(tmp_path):
             ports = (await client.call_tool("list_fmu_ports", {"fmu": "position.fmu"})).data
             assert [port.name for port in ports.ports if port.causality == "output"] == ["y"]
 
-            await client.call_tool("add_link", {"from_fmu": "velocity.fmu", "from_port": "y",
-                                                "to_fmu": "position.fmu", "to_port": "u"})
+            await client.call_tool("add_links", {"links": [{"from_fmu": "velocity.fmu", "from_port": "y",
+                                                "to_fmu": "position.fmu", "to_port": "u"}]})
             await client.call_tool("set_container_options", {"options": {"step_size": 0.01}})
 
             assembly = (await client.call_tool("get_assembly_json", {})).data
             assert assembly["fmu"] == ["position.fmu", "velocity.fmu"]
             assert assembly["link"] == [["velocity.fmu", "y", "position.fmu", "u"]]
 
-            return (await client.call_tool("save_as_json", {"path": str(destination)})).data
+            return (await client.call_tool("save_assembly", {"path": str(destination)})).data
 
     assert run(scenario()) == str(destination.resolve())
     assert bridge.options["step_size"] == 0.01
@@ -576,8 +578,8 @@ def test_scenario_build_a_container(tmp_path):
 
 
 @pytest.mark.parametrize("tool, arguments, expected", [
-    ("add_link", {"from_fmu": "a.fmu", "from_port": "nope",
-                  "to_fmu": "a.fmu", "to_port": "u"}, "is not an output"),
+    ("remove_link", {"from_fmu": "a.fmu", "from_port": "nope",
+                     "to_fmu": "a.fmu", "to_port": "u"}, "no link"),
     ("list_fmu_ports", {"fmu": "ghost.fmu"}, "ghost.fmu"),
     # A misspelled option is caught by the schema; the message names it and lists the allowed ones.
     ("set_container_options", {"options": {"stepsize": 1}}, r"unknown option 'stepsize' \(allowed: .*step_size"),
@@ -594,3 +596,79 @@ def test_scenario_errors_are_actionable(tmp_path, tool, arguments, expected):
 
     with pytest.raises(Exception, match=expected):
         run(scenario())
+
+
+# --------------------------------------------------------------------------- #
+#                  filters by type and variability, one port                  #
+# --------------------------------------------------------------------------- #
+def test_port_listing_can_be_filtered_by_type_and_variability():
+    bridge = FakeBridge()
+    bridge.add_fmu("a.fmu")
+    ports = {port["name"]: port for port in bridge.fmus["a.fmu"]["ports"]}
+    ports["u"]["type"] = "Integer"
+    ports["gain"]["variability"] = "tunable"
+
+    by_type = _ports_call(bridge, fmu="a.fmu", type=["Integer"])
+    by_variability = _ports_call(bridge, fmu="a.fmu", variability=["tunable"])
+    # FMI-2 default variability: continuous, for the ports that declare none.
+    both = _ports_call(bridge, fmu="a.fmu", type=["Real"], variability=["continuous"])
+
+    assert [port["name"] for port in by_type["ports"]] == ["u"]
+    assert [port["name"] for port in by_variability["ports"]] == ["gain"]
+    assert [port["name"] for port in both["ports"]] == ["y", "state"]
+
+
+def test_an_unknown_type_is_reported_with_the_accepted_ones():
+    bridge = FakeBridge()
+    bridge.add_fmu("a.fmu")
+
+    with pytest.raises(ToolError, match=r"Unknown type \['Double'\].*'Float64'"):
+        _ports_call(bridge, fmu="a.fmu", type=["Double"])
+
+
+def _headless_call(directory, tool, arguments, setup=()):
+    from fmu_manipulation_toolbox.assistant.headless import HeadlessAssemblyBridge
+
+    async def scenario():
+        server = build_server(HeadlessAssemblyBridge(), policy=PathPolicy(directory))
+        async with fastmcp.Client(server) as client:
+            for name, args in setup:
+                await client.call_tool(name, args)
+            return await client.call_tool(tool, arguments)
+
+    return run(scenario()).structured_content
+
+
+def test_a_port_is_described_from_a_file_or_from_the_assembly(data_dir):
+    directory = data_dir / "compile" / "3.0"
+    fmu = str(directory / "BouncingBall.fmu")
+
+    from_file = _headless_call(directory, "describe_port", {"fmu": fmu, "port": "h"})
+    from_assembly = _headless_call(directory, "describe_port", {"fmu": "BouncingBall.fmu", "port": "h"},
+                                   setup=[("add_fmu", {"path": fmu})])
+
+    assert from_file == from_assembly
+    assert from_file["aliases"][0]["name"] == "h_ft"
+
+
+def test_ports_are_renamed_from_a_mapping(data_dir, tmp_path):
+    import shutil
+    fmu = tmp_path / "bb.fmu"
+    shutil.copy(data_dir / "compile" / "2.0" / "BouncingBall.fmu", fmu)
+
+    report = _headless_call(tmp_path, "rename_ports", {"fmu": str(fmu), "output": str(tmp_path / "out.fmu"),
+                                                       "mapping": {"h": "height", "nope": "x"}})
+
+    assert report["renamed"] == 1
+    assert report["unknown"] == ["nope"]
+
+
+def test_renaming_refuses_both_a_mapping_and_a_csv(data_dir, tmp_path):
+    import shutil
+    fmu = tmp_path / "bb.fmu"
+    shutil.copy(data_dir / "compile" / "2.0" / "BouncingBall.fmu", fmu)
+    (tmp_path / "map.csv").write_text("h;height\n")
+
+    with pytest.raises(ToolError, match="either `mapping` or `csv`"):
+        _headless_call(tmp_path, "rename_ports", {"fmu": str(fmu), "output": str(tmp_path / "out.fmu"),
+                                                  "mapping": {"h": "x"}, "csv": str(tmp_path / "map.csv")})

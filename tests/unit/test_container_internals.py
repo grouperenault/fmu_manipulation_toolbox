@@ -7,15 +7,25 @@ import importlib
 import io
 import logging
 import re
+import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from fmu_manipulation_toolbox.container import (
+    ArrayAggregate,
+    ContainerLayout,
+    EmbeddedFMU,
+    EmbeddedFMUPort,
+    FMUContainer,
+    FMUContainerError,
+    Link,
+    ValueReferenceTable,
+)
 from fmu_manipulation_toolbox.container import types as container_types
-from fmu_manipulation_toolbox.container import (ArrayAggregate, ContainerLayout, EmbeddedFMUPort, FMUContainer,
-                                                FMUContainerError, Link, ValueReferenceTable)
 
 pytestmark = [pytest.mark.unit]
 
@@ -154,11 +164,12 @@ def test_array_aggregate_does_not_hide_an_existing_port():
 #                                  Step size                                    #
 # --------------------------------------------------------------------------- #
 def _container_with(tmp_path, *fmus) -> FMUContainer:
-    """A container whose embedded FMUs are only described by their step size and capability."""
+    """A container whose embedded FMUs are only described by their step size and capability, and optionally whether
+    this step size is a `fixedInternalStepSize` (FMI-3)."""
     container = FMUContainer("test", tmp_path)
-    for i, (step_size, variable) in enumerate(fmus):
+    for i, (step_size, variable, *fixed) in enumerate(fmus):
         container.involved_fmu[f"{i}.fmu"] = SimpleNamespace(
-            name=f"{i}.fmu", is_me=False, step_size=step_size,
+            name=f"{i}.fmu", is_me=False, step_size=step_size, imposes_step_size=bool(fixed and fixed[0]) or not variable,
             capabilities={"canHandleVariableCommunicationStepSize": "true" if variable else "false"})
     return container
 
@@ -171,7 +182,10 @@ def _container_with(tmp_path, *fmus) -> FMUContainer:
     ([(None, True), (None, True)], 0.1),           # no step size at all: default
     ([(0.2, False), (0.3, False)], 0.6),           # exact least common multiple, no float rounding
     ([(0.1, False), (0.3, False), (None, False)], 0.3),
-], ids=["variable", "fixed", "fixed-lcm", "mixed", "none", "exact-lcm", "exact-without-step"])
+    ([(0.2, True, True), (0.3, True, True)], 0.6),  # fixedInternalStepSize: imposed even with variable steps
+    ([(0.1, True, True), (0.5, True)], 0.1),
+], ids=["variable", "fixed", "fixed-lcm", "mixed", "none", "exact-lcm", "exact-without-step",
+        "fixed-internal", "fixed-internal-mixed"])
 def test_default_step_size(tmp_path, fmus, expected):
     assert _container_with(tmp_path, *fmus).default_step_size() == pytest.approx(expected)
 
@@ -183,6 +197,37 @@ def test_default_step_size_ignores_fmus_without_step_size(tmp_path):
 @pytest.mark.parametrize("step_size", [0.3, 2.0])
 def test_default_step_size_is_exact(tmp_path, step_size):
     assert _container_with(tmp_path, (step_size, False)).default_step_size() == pytest.approx(step_size)
+
+
+def _embedded_fmu(fmi_version: int, cosimulation: dict[str, str], experiment: dict[str, str]) -> EmbeddedFMU:
+    """An `EmbeddedFMU` fed with the callbacks of the walk of a `modelDescription.xml`, in the order of the XSD."""
+    fmu = EmbeddedFMU.__new__(EmbeddedFMU)
+    fmu.name = "m.fmu"
+    fmu.step_size = None
+    fmu.fixed_internal_step_size = False
+    fmu.has_event_mode = False
+    fmu.capabilities = {}
+    fmu.fmi_attrs({"fmiVersion": f"{fmi_version}.0", "guid": "g", "instantiationToken": "g"})
+    fmu.cosimulation_attrs({"modelIdentifier": "m", **cosimulation})
+    fmu.experiment_attrs(experiment)
+    return fmu
+
+
+@pytest.mark.parametrize("fmi_version, cosimulation, experiment, step_size, imposed", [
+    (3, {"fixedInternalStepSize": "0.2", "canHandleVariableCommunicationStepSize": "true"}, {"stepSize": "0.5"},
+     0.2, True),                                                                   # precedence over stepSize
+    (3, {"fixedInternalStepSize": "0.2"}, {}, 0.2, True),                          # without stepSize
+    (3, {"canHandleVariableCommunicationStepSize": "true"}, {"stepSize": "0.5"}, 0.5, False),
+    (3, {}, {"stepSize": "0.5"}, 0.5, True),                                       # no variable step size
+    (3, {"fixedInternalStepSize": "x", "canHandleVariableCommunicationStepSize": "true"}, {"stepSize": "0.5"},
+     0.5, False),                                                                  # invalid: ignored
+    (2, {"fixedInternalStepSize": "0.2", "canHandleVariableCommunicationStepSize": "true"}, {"stepSize": "0.5"},
+     0.5, False),                                                                  # not an FMI-2 attribute
+], ids=["precedence", "alone", "variable", "fixed", "invalid", "fmi2"])
+def test_step_size_of_an_embedded_fmu(fmi_version, cosimulation, experiment, step_size, imposed):
+    fmu = _embedded_fmu(fmi_version, cosimulation, experiment)
+    assert fmu.step_size == pytest.approx(step_size)
+    assert fmu.imposes_step_size is imposed
 
 
 def test_sanity_check_accepts_a_multiple_step_size(tmp_path, caplog):
@@ -202,6 +247,17 @@ def bouncing(area_dir) -> FMUContainer:
     container.get_fmu("bb_position.fmu")
     container.get_fmu("bb_velocity.fmu")
     return container
+
+
+@pytest.mark.area("containers/bouncing_ball")
+def test_automatic_wiring_messages(bouncing, caplog):
+    """The automatic wiring tells each port it links or exposes, a sentence per port (docs/developer/logging.md)."""
+    with caplog.at_level(logging.INFO, logger="fmu_manipulation_toolbox"):
+        bouncing.add_implicit_rule(auto_input=True, auto_output=True, auto_link=True)
+    assert "Auto link: 'bb_velocity.fmu/velocity' → 'bb_position.fmu/velocity'." in caplog.messages
+    assert "Auto output: port 'bb_position.fmu/position1' exposed as 'position1'." in caplog.messages
+    assert any(message.startswith("Automatic wiring: ") and message.endswith(" links.") for message in caplog.messages)
+    assert not any(message.startswith("AUTO") for message in caplog.messages)
 
 
 @pytest.mark.area("containers/bouncing_ball")
@@ -238,12 +294,14 @@ def test_one_name_cannot_designate_two_files(bouncing):
 
 @pytest.mark.area("containers/bouncing_ball")
 @pytest.mark.parametrize("rule, message", [
-    (lambda c: c.add_input("x", "bb_position.fmu", "position1"), "as INPUT of the container"),
-    (lambda c: c.add_output("bb_position.fmu", "velocity", "v"), "as OUTPUT of the container"),
-    (lambda c: c.drop_port("bb_position.fmu", "velocity"), "trying to DROP input"),
-    (lambda c: c.add_link("bb_position.fmu", "velocity", "bb_velocity.fmu", "reset"), "instead of OUTPUT"),
-    (lambda c: c.add_link("bb_position.fmu", "position1", "bb_velocity.fmu", "velocity"), "instead of INPUT"),
-    (lambda c: c.add_start_value("bb_position.fmu", "velocity", "fast"), "not conforming to real64"),
+    (lambda c: c.add_input("x", "bb_position.fmu", "position1"), "as an input of the container"),
+    (lambda c: c.add_output("bb_position.fmu", "velocity", "v"), "as an output of the container"),
+    (lambda c: c.drop_port("bb_position.fmu", "velocity"), "its causality is 'input', not 'output'"),
+    (lambda c: c.add_link("bb_position.fmu", "velocity", "bb_velocity.fmu", "reset"),
+     "has the causality 'input', not 'output'"),
+    (lambda c: c.add_link("bb_position.fmu", "position1", "bb_velocity.fmu", "velocity"),
+     "has the causality 'output', not 'input'"),
+    (lambda c: c.add_start_value("bb_position.fmu", "velocity", "fast"), "not conforming to the format of 'real64'"),
     (lambda c: c.add_start_value("bb_position.fmu", "velocity", "1 2"), "dimension 1"),
 ], ids=["input-causality", "output-causality", "drop-causality", "link-from-input", "link-to-output",
         "start-format", "start-dimension"])
@@ -263,7 +321,8 @@ def test_boolean_start_value(bouncing, value, expected):
 @pytest.mark.area("containers/bouncing_ball")
 def test_duplicate_output_name(bouncing):
     bouncing.add_output("bb_position.fmu", "position1", "out")
-    with pytest.raises(FMUContainerError, match="Duplicate OUTPUT out"):
+    message = "The output 'out' of the container is already connected to port 'bb_position.fmu/position1'"
+    with pytest.raises(FMUContainerError, match=message):
         bouncing.add_output("bb_velocity.fmu", "velocity", "out")
 
 
@@ -274,15 +333,15 @@ def test_duplicate_output_name(bouncing):
     (lambda c: c.add_input("v", "bb_position.fmu", "velocity"),
      lambda c: c.add_link("bb_velocity.fmu", "velocity", "bb_position.fmu", "velocity"), "the container input 'v'"),
     (lambda c: c.add_link("bb_velocity.fmu", "velocity", "bb_position.fmu", "velocity"),
-     lambda c: c.add_input("v", "bb_position.fmu", "velocity"), "a link from Port bb_velocity.fmu/velocity"),
+     lambda c: c.add_input("v", "bb_position.fmu", "velocity"), "a link from port 'bb_velocity.fmu/velocity'"),
     (lambda c: c.add_link("bb_velocity.fmu", "velocity", "bb_position.fmu", "velocity"),
      lambda c: c.add_link("bb_position.fmu", "position1", "bb_position.fmu", "velocity"),
-     "a link from Port bb_velocity.fmu/velocity"),
+     "a link from port 'bb_velocity.fmu/velocity'"),
 ], ids=["input-input", "input-link", "link-input", "link-link"])
 def test_input_fed_twice(bouncing, first, second, message):
     """An input of an embedded FMU has one feeder, a container input or a link."""
     first(bouncing)
-    with pytest.raises(FMUContainerError, match=f"Port bb_position.fmu/velocity is already fed by {message}"):
+    with pytest.raises(FMUContainerError, match=f"Port 'bb_position.fmu/velocity' is already fed by {message}"):
         second(bouncing)
 
 
@@ -311,7 +370,7 @@ def test_missing_fmu_is_an_error(bouncing):
 def test_lossy_link_is_accepted_with_a_warning(bouncing, caplog):
     with caplog.at_level(logging.WARNING, logger="fmu_manipulation_toolbox"):
         bouncing.add_link("bb_velocity.fmu", "velocity", "bb_velocity.fmu", "reset")
-    assert "Lossy conversion F64_B" in caplog.text
+    assert "Lossy conversion 'F64_B': 'bb_velocity.fmu/velocity' → 'bb_velocity.fmu/reset'." in caplog.text
 
 
 # --------------------------------------------------------------------------- #
@@ -381,7 +440,8 @@ def test_one_converted_copy_per_target_type(tmp_path):
     assert lines[boolean + 1:boolean + 3] == ["1 1", f"{converted} 1 1 -1 0"]
     assert lines[boolean + 3] == "# boolean1"
     table = lines.index("# Conversion table of a.fmu: <VR_FROM> <VR_TO> <CONVERSION>")
-    assert lines[table + 1:table + 3] == ["1", f"{layout.links[next(iter(container.links.values()))]} {converted} _F64_B"]
+    assert lines[table + 1:table + 3] == ["1",
+                                          f"{layout.links[next(iter(container.links.values()))]} {converted} _F64_B"]
     assert lines[table + 3:table + 5] == ["# Reset trigger of a.fmu: <LOCAL_OFFSET>", "-1"]
     assert lines[table + 5].startswith("# Inputs of b.fmu")
     # Both inputs read the same converted copy (local offset 0 of the booleans).
@@ -591,3 +651,187 @@ def test_sequential_order_match(links, me, caplog):
     with caplog.at_level(logging.WARNING, logger="fmu_manipulation_toolbox"):
         _check_sequential(links, me)
     assert caplog.text == ""
+
+
+# --------------------------------------------------------------------------- #
+#                          FMUs that cannot be embedded                        #
+# --------------------------------------------------------------------------- #
+def _fmu_of(tmp_path, descriptor: str) -> Path:
+    fmu = tmp_path / "model.fmu"
+    with zipfile.ZipFile(fmu, "w") as archive:
+        archive.writestr("modelDescription.xml", descriptor)
+    return fmu
+
+
+@pytest.mark.parametrize("attributes, implementation, message", [
+    ('fmiVersion="2.0"', "", "does not implement Co-Simulation"),  # a description only
+    ('fmiVersion="2.0"', '<CoSimulation modelIdentifier="m"/>', "has no guid"),
+    ('fmiVersion="3.0"', '<CoSimulation modelIdentifier="m"/>', "has no instantiationToken"),
+], ids=["description-only", "fmi2-without-guid", "fmi3-without-token"])
+def test_an_fmu_that_cannot_be_embedded_is_refused_clearly(tmp_path, attributes, implementation, message):
+    fmu = _fmu_of(tmp_path, f'<fmiModelDescription {attributes} modelName="m">{implementation}<ModelVariables/>'
+                            '</fmiModelDescription>')
+    with pytest.raises(FMUContainerError, match=message):
+        FMUContainer("test", tmp_path).get_fmu(fmu.name)
+
+
+# --------------------------------------------------------------------------- #
+#                    Clocks and clocked variables are not exposed               #
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def node(tmp_path) -> FMUContainer:
+    """A container embedding an LS-BUS node: two clocks and two variables clocked by them."""
+    shutil.copy(REPOSITORY / "tests" / "data" / "ls-bus" / "node1.fmu", tmp_path)
+    container = FMUContainer("test", tmp_path)
+    container.get_fmu("node1.fmu")
+    return container
+
+
+@pytest.mark.parametrize("port", ["CanChannel.Tx_Clock", "CanChannel.Tx_Data"], ids=["clock", "clocked"])
+def test_a_clock_or_a_clocked_variable_is_not_exposed_as_output(node, port, caplog):
+    with caplog.at_level(logging.ERROR, logger="fmu_manipulation_toolbox"):
+        node.add_output("node1.fmu", port, "")      # reported, left out: the build goes on
+    assert not node.outputs
+    assert "clocks and clocked variables cannot be exposed" in caplog.text
+
+
+@pytest.mark.parametrize("port", ["CanChannel.Rx_Clock", "CanChannel.Rx_Data"], ids=["clock", "clocked"])
+def test_a_clock_or_a_clocked_variable_is_not_exposed_as_input(node, port, caplog):
+    with caplog.at_level(logging.ERROR, logger="fmu_manipulation_toolbox"):
+        node.add_input("", "node1.fmu", port)
+    assert not node.inputs
+    assert "clocks and clocked variables cannot be exposed" in caplog.text
+
+
+def test_implicit_rules_leave_out_clocks_and_clocked_variables(node, caplog):
+    with caplog.at_level(logging.WARNING, logger="fmu_manipulation_toolbox"):
+        node.add_implicit_rule(auto_input=True, auto_output=True, auto_link=False, auto_local=True)
+    assert not node.inputs and not node.outputs
+    for port in ("CanChannel.Rx_Clock", "CanChannel.Rx_Data", "CanChannel.Tx_Clock", "CanChannel.Tx_Data"):
+        assert f"{port}' is not exposed" in caplog.text
+
+
+# --------------------------------------------------------------------------- #
+#                 Time-based input clocks neither linked nor exposed            #
+# --------------------------------------------------------------------------- #
+CLOCKED_DESCRIPTOR = """<fmiModelDescription fmiVersion="3.0" modelName="m" instantiationToken="{t}">
+  <CoSimulation modelIdentifier="m" hasEventMode="true"/>
+  <ModelVariables>
+    <Clock name="periodic" valueReference="1" causality="input" intervalVariability="constant" intervalDecimal="0.1"/>
+    <Clock name="triggered" valueReference="2" causality="input" intervalVariability="triggered"/>
+  </ModelVariables>
+</fmiModelDescription>"""
+
+
+@pytest.fixture
+def clocked(tmp_path) -> FMUContainer:
+    """A container embedding an FMU with a periodic and a triggered input clock."""
+    fmu = _fmu_of(tmp_path, CLOCKED_DESCRIPTOR)
+    container = FMUContainer("test", tmp_path)
+    container.get_fmu(fmu.name)
+    return container
+
+
+def test_an_unlinked_time_based_input_clock_is_scheduled(clocked):
+    links = clocked.scheduled_clock_links()
+    assert [(link.cport_from, [cport.port.name for cport in link.cport_to_list]) for link in links] \
+        == [(None, ["periodic"])]
+    assert not clocked.links                     # the rules are not modified
+
+
+def test_a_linked_time_based_input_clock_is_not_scheduled_again(clocked):
+    clocked.add_link("model.fmu", "periodic", "model.fmu", "triggered")
+    assert clocked.scheduled_clock_links() == []
+
+
+def test_sanity_check_tells_the_scheduled_clocks_apart(clocked, caplog):
+    with caplog.at_level(logging.INFO, logger="fmu_manipulation_toolbox"):
+        clocked.sanity_check(0.1)
+    assert "Input clock 'model.fmu/periodic' is not linked: the container schedules it." in caplog.text
+    assert "Input 'model.fmu/triggered' is not connected." in caplog.text
+
+
+DATA_DIR = Path(__file__).parent.parent / "data"
+
+
+@pytest.fixture
+def aggregates(tmp_path) -> Path:
+    """Two FMI-2 FMUs whose real ports are the elements of arrays with value references that are not consecutive:
+    `u[1]` (7), `u[2]` (9), `y[1]` (8), `y[2]` (10) (the Feedthrough of the Reference-FMUs, renamed)."""
+    source = DATA_DIR / "compile" / "2.0" / "Feedthrough.fmu"
+    with zipfile.ZipFile(source) as archive:
+        text = archive.read("modelDescription.xml").decode()
+    for old, new in (('name="Float64_continuous_output"', 'name="y[1]"'),
+                     ('name="Float64_discrete_output" valueReference="10" causality="output" variability="discrete"',
+                      'name="y[2]" valueReference="10" causality="output"'),
+                     ('name="Float64_continuous_input"', 'name="u[1]"'),
+                     ('name="Float64_discrete_input" valueReference="9" causality="input" variability="discrete"',
+                      'name="u[2]" valueReference="9" causality="input"')):
+        assert old in text
+        text = text.replace(old, new)
+    for name in ("a.fmu", "b.fmu"):
+        with zipfile.ZipFile(source) as zin, zipfile.ZipFile(tmp_path / name, "w") as zout:
+            for item in zin.infolist():
+                zout.writestr(item, text if item.filename == "modelDescription.xml" else zin.read(item))
+    return tmp_path
+
+
+def _section(lines: list[str], header: str) -> list[str]:
+    """Entries of a section of `container.txt` whose first line is their number."""
+    start = lines.index(header) + 1
+    return lines[start + 1:start + 1 + int(lines[start].split()[0])]
+
+
+def test_fmi2_aggregate_with_value_references_not_consecutive(aggregates):
+    port = FMUContainer("c", aggregates, fmi_version=3).get_fmu("a.fmu").ports["y"]
+    assert (port.is_fmi2_aggregate, port.size(), port.vrs) == (True, 2, [8, 10])
+
+
+def test_fmi2_aggregate_link_exchanges_each_element(aggregates):
+    container = FMUContainer("c", aggregates, fmi_version=3)
+    container.add_link("a.fmu", "y", "b.fmu", "u")
+    layout, lines = _container_txt(container)
+    offset = layout.local_offset(layout.links[next(iter(container.links.values()))])
+    assert _section(lines, "# Outputs of a.fmu - real64: <LOCAL_OFFSET> <DIM> <FMU_VR>") == \
+        [f"{offset} 1 8", f"{offset + 1} 1 10"]
+    assert _section(lines, "# Inputs of b.fmu - real64: <LOCAL_OFFSET> <DIM> <FMU_VR>") == \
+        [f"{offset} 1 7", f"{offset + 1} 1 9"]
+
+
+def test_fmi2_aggregate_start_value_of_each_element(aggregates):
+    container = FMUContainer("c", aggregates, fmi_version=3)
+    container.get_fmu("a.fmu")
+    container.add_start_value("a.fmu", "u", "1 3")
+    _, lines = _container_txt(container)
+    assert _section(lines, "# Start values of a.fmu - real64: <FMU_VR> <DIM> <RESET> <VALUE>") == \
+        ["7 1 1 1", "9 1 1 3"]
+
+
+def test_fmi2_aggregate_exposed_through_a_local_variable(aggregates):
+    """The runtime exchanges a port of an FMI-2 FMU as one scalar: an exposed aggregate is a local variable of the
+    container, whose elements are exchanged one by one with the FMU."""
+    container = FMUContainer("c", aggregates, fmi_version=3)
+    container.get_fmu("a.fmu")
+    container.add_output("a.fmu", "y", "y")
+    container.add_input("u", "a.fmu", "u")
+    layout, lines = _container_txt(container)
+
+    output, local_input = layout.local_offset(layout.outputs["y"]), layout.local_offset(layout.aggregate_inputs["u"])
+    assert layout.outputs["y"] == layout.aggregate_outputs["y"]
+    assert f"{layout.outputs['y']} 2 1 -1 {output}" in lines
+    assert f"{layout.inputs['u']} 2 1 -1 {local_input}" in lines
+    assert f"{layout.aggregate_inputs['u']} 2 1 -1 {local_input}" in lines
+    assert _section(lines, "# Outputs of a.fmu - real64: <LOCAL_OFFSET> <DIM> <FMU_VR>") == \
+        [f"{output} 1 8", f"{output + 1} 1 10"]
+    assert _section(lines, "# Inputs of a.fmu - real64: <LOCAL_OFFSET> <DIM> <FMU_VR>") == \
+        [f"{local_input} 1 7", f"{local_input + 1} 1 9"]
+
+
+def test_an_unknown_me_solver_is_refused(tmp_path):
+    with pytest.raises(FMUContainerError, match="Unknown ME solver 'rk45'"):
+        FMUContainer("unknown", tmp_path).make_fmu("unknown.fmu", me_solver="rk45")
+
+
+def test_negative_mt_threshold_is_refused(tmp_path):
+    with pytest.raises(FMUContainerError, match="cannot be negative"):
+        FMUContainer("negative", tmp_path).make_fmu("negative.fmu", mt=True, mt_threshold=-1.0)

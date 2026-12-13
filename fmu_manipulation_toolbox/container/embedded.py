@@ -7,12 +7,11 @@ from typing import Any
 
 from ..ls import LayeredStandard
 from ..model_description import ModelVariable
-from ..operations import FMU, OperationAbstract, FMUError
+from ..operations import FMU, FMUError, OperationAbstract
 from ..terminals import Terminals
 from .arrays import ArrayAggregate
 from .errors import FMUContainerError
 from .types import ALL_TYPES, CONTAINER_TO_FMI, FMI_TO_CONTAINER, enumeration_as_integer
-
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
 
@@ -55,6 +54,9 @@ class EmbeddedFMUPort:
         self.causality = attrs.get("causality", "local")
         self.variability = attrs.get("variability", None)
         self.interval_variability = attrs.get("intervalVariability", None)
+        self.mime_type = attrs.get("mimeType", None)
+        self.interval_decimal = attrs.get("intervalDecimal", None)
+        self.shift_decimal = attrs.get("shiftDecimal", None)
         self.name = attrs["name"]
         self.vr = int(attrs["valueReference"])
         self.description = attrs.get("description", None)
@@ -72,6 +74,8 @@ class EmbeddedFMUPort:
         # used to mark each individual scalar port as LINK when the aggregate is
         # connected, so the checker does not report them as unconnected.
         self.element_names: list[str] = []
+        # Value references of these elements, in the order of the array (row-major): they need not be consecutive.
+        self.element_vrs: list[int] = []
         # Virtual `container.reset` input added by the container (option `reset_ports`): it drives the reset of the
         # FMU and has no value reference in the FMU.
         self.is_reset: bool = False
@@ -85,6 +89,16 @@ class EmbeddedFMUPort:
         self.initial = attrs.get("initial", None)
         self.clock = attrs.get("clocks", None)
 
+    @property
+    def vrs(self) -> list[int]:
+        """Value references of the elements of an FMI-2 aggregate, else the value reference of the port."""
+        return self.element_vrs if self.is_fmi2_aggregate else [self.vr]
+
+    @property
+    def is_clocked(self) -> bool:
+        """A clock, or a variable of a clocked partition (attribute `clocks`)."""
+        return self.type_name == "clock" or bool(self.clock)
+
     def size(self) -> int:
         size = 1
         for dimension in self.dimensions:
@@ -92,14 +106,15 @@ class EmbeddedFMUPort:
                 size *= dimension[1]
             else:
                 raise FMUError(f"Port '{self.name}' depends on structuralParameter '{dimension[1]}' "
-                               f"which is not supported")
+                               f"which is not supported.")
         return size
 
-    def xml(self, vr: int, name=None, causality=None, start=None, fmi_version=2) -> ET.Element | None:
+    def xml(self, vr: int, name=None, causality=None, start=None, fmi_version=2,
+            type_name: str | None = None) -> ET.Element | None:
         """Generate the XML element for this port in `modelDescription.xml`.
 
-        Produces a `<ScalarVariable>` element (FMI 2.0) or a typed element
-        like `<Float64>` (FMI 3.0). Attribute values are escaped when the
+        Produces a `<ScalarVariable>` element (FMI-2) or a typed element
+        like `<Float64>` (FMI-3). Attribute values are escaped when the
         document is written.
 
         Args:
@@ -108,6 +123,8 @@ class EmbeddedFMUPort:
             causality (str | None): Override causality. Defaults to `self.causality`.
             start (str | None): Override start value. Defaults to `self.start_value`.
             fmi_version (int): FMI version (`2` or `3`).
+            type_name (str | None): Container type of the variable, when it is exposed with another type than the
+                one of the port (a boolean of the other FMI version). Defaults to `self.type_name`.
 
         Returns:
             ET.Element | None: The variable element, or `None` if the type is
@@ -129,10 +146,10 @@ class EmbeddedFMUPort:
                 variability = "continuous" if "real" in self.type_name else "discrete"
 
         try:
-            fmi_type = CONTAINER_TO_FMI[fmi_version][self.type_name]
+            fmi_type = CONTAINER_TO_FMI[fmi_version][type_name or self.type_name]
         except KeyError:
-            logger.error(f"Cannot expose ({causality}) '{name}' because type '{self.type_name}' is not compatible "
-                         f"with FMI-{fmi_version}.0")
+            logger.error(f"Cannot expose the {causality} '{name}': its type '{type_name or self.type_name}' is not "
+                         f"compatible with FMI-{fmi_version}.")
             return None
 
         if fmi_version == 2 and self.is_fmi2_aggregate:
@@ -145,7 +162,8 @@ class EmbeddedFMUPort:
             "valueReference": vr,
             "causality": causality,
             "variability": variability,
-            "initial": self.initial,
+            # FMI-2 §2.2.7: an input has no `initial` (FMI-3 §2.4.7.4 allows `exact` only, its default).
+            "initial": None if fmi_version == 2 and causality == "input" else self.initial,
             "description": self.description,
         }
 
@@ -167,13 +185,24 @@ class EmbeddedFMUPort:
             return variable
 
         else:
-            logger.critical(f"Unknown version {fmi_version}. BUG?")
+            logger.critical(f"Unknown FMI version {fmi_version}.")
             return None
 
     @staticmethod
     def _element(tag: str, attrs: dict[str, Any]) -> ET.Element:
         """Element with the attributes whose value is not `None`, converted to strings."""
         return ET.Element(tag, {key: str(value) for key, value in attrs.items() if value is not None})
+
+
+#: OS of the platform directories (`binaries/<platform>`, FMI-2 and FMI-3 names) supported by the container.
+PLATFORM_OS = {
+    "win64": "Windows",
+    "linux64": "Linux",
+    "darwin64": "Darwin",
+    "x86_64-windows": "Windows",
+    "x86_64-linux": "Linux",
+    "aarch64-darwin": "Darwin"
+}
 
 
 class EmbeddedFMU(OperationAbstract):
@@ -197,15 +226,17 @@ class EmbeddedFMU(OperationAbstract):
             times, or another file with an already used filename.
         terminals (Terminals): FMI Terminals defined by this FMU.
         ls (LayeredStandard): LS-BUS layered standard information.
-        step_size (float | None): Preferred step size in seconds, or `None`.
+        step_size (float | None): Step size in seconds: the `fixedInternalStepSize` of an FMI-3 FMU, else the
+            `stepSize` of its `<DefaultExperiment>`, or `None`.
+        fixed_internal_step_size (bool): Whether `step_size` is the `fixedInternalStepSize` of an FMI-3 FMU.
         start_time (float | None): Default experiment start time.
         stop_time (float | None): Default experiment stop time.
         model_identifier (str | None): Co-simulation model identifier.
-        guid (str | None): GUID (FMI 2.0) or instantiation token (FMI 3.0).
+        guid (str | None): GUID (FMI-2) or instantiation token (FMI-3).
         fmi_version (int | None): FMI version (`2` or `3`).
         platforms (set[str]): Supported operating systems (e.g. `{"Windows", "Linux"}`).
         ports (dict[str, EmbeddedFMUPort]): Ports of the FMU, keyed by name.
-        has_event_mode (bool): Whether the FMU supports event mode (FMI 3.0).
+        has_event_mode (bool): Whether the FMU supports event mode (FMI-3).
         capabilities (dict[str, str]): FMI capability flags and their values.
         is_me (bool): Whether the FMU is embedded in Model-Exchange mode.
             Co-Simulation takes precedence when both modes are provided.
@@ -224,25 +255,26 @@ class EmbeddedFMU(OperationAbstract):
                        "canHandleVariableCommunicationStepSize")
 
     def __init__(self, filename, name: str | None = None):
-        self.fmu = FMU(filename)
+        self.fmu: FMU = FMU(filename)
         self.name = Path(name or filename).name
         self.id = Path(self.name).stem.lower()
         self.is_instance = self.name != Path(filename).name
 
-        logger.debug(f"Analysing {self.name}")
+        logger.debug(f"Analysing '{self.name}'.")
         self.terminals = Terminals(self.fmu.tmp_directory)
         self.ls = LayeredStandard(self.fmu.tmp_directory)
 
-        self.step_size = None
-        self.start_time = None
-        self.stop_time = None
-        self.model_identifier = None
-        self.guid = None
-        self.fmi_version = None
+        self.step_size: float | None = None
+        self.fixed_internal_step_size = False
+        self.start_time: float | None = None
+        self.stop_time: float | None = None
+        self.model_identifier: str | None = None
+        self.guid: str | None = None
+        self.fmi_version: int | None = None
         self.is_me = False
         self.number_of_continuous_states = 0
         self.number_of_event_indicators = 0
-        self.platforms = set()
+        self.platforms: set[str] = set()
         self.ports: dict[str, EmbeddedFMUPort] = {}
 
         self.has_event_mode = False
@@ -256,6 +288,9 @@ class EmbeddedFMU(OperationAbstract):
             self.fmu.close()
         if self.model_identifier is None:
             raise FMUContainerError(f"FMU '{self.name}' does not implement Co-Simulation mode.")
+        if self.guid is None:
+            raise FMUContainerError(f"FMU '{self.name}' has no "
+                                    f"{'guid' if self.fmi_version == 2 else 'instantiationToken'}.")
 
         if self.fmi_version == 2:
             self._detect_array_aggregates()
@@ -302,6 +337,7 @@ class EmbeddedFMU(OperationAbstract):
             aggregate.dimensions = [("start", d) for d in agg.dims]
             aggregate.is_fmi2_aggregate = True
             aggregate.element_names = [p.name for p in elements]
+            aggregate.element_vrs = [p.vr for p in elements]
             aggregate.clock = first.clock
             self.ports[agg.basename] = aggregate
             logger.debug(f"'{self.name}': aggregated FMI-2 array '{agg.basename}' "
@@ -310,10 +346,10 @@ class EmbeddedFMU(OperationAbstract):
     def fmi_attrs(self, attrs):
         fmi_version = attrs['fmiVersion']
         if fmi_version == "2.0":
-            self.guid = attrs['guid']
+            self.guid = attrs.get('guid')
             self.fmi_version = 2
         if fmi_version.startswith("3."):
-            self.guid = attrs['instantiationToken']
+            self.guid = attrs.get('instantiationToken')
             self.fmi_version = 3
 
 
@@ -325,7 +361,20 @@ class EmbeddedFMU(OperationAbstract):
             self.has_event_mode = True
         for capability in self.capability_list:
             self.capabilities[capability] = attrs.get(capability, "false")
+        if self.fmi_version == 3 and "fixedInternalStepSize" in attrs:
+            try:
+                self.step_size = float(attrs["fixedInternalStepSize"])
+                self.fixed_internal_step_size = True
+            except ValueError:
+                logger.warning(f"FMU '{self.name}' declares an invalid fixedInternalStepSize "
+                               f"('{attrs['fixedInternalStepSize']}'): ignored.")
         logger.debug(f"FMU '{self.name}' is embedded in Co-Simulation mode.")
+
+    @property
+    def imposes_step_size(self) -> bool:
+        """Whether the container step must be a multiple of `step_size`: the FMU has a fixed internal step
+        (FMI-3), or cannot handle a variable communication step size."""
+        return self.fixed_internal_step_size or self.capabilities["canHandleVariableCommunicationStepSize"] == "false"
 
     def modelexchange_attrs(self, attrs):
         self.is_me = True
@@ -335,10 +384,14 @@ class EmbeddedFMU(OperationAbstract):
         logger.debug(f"FMU '{self.name}' provides Model-Exchange mode.")
 
     def experiment_attrs(self, attrs: dict[str, str]):
-        try:
-            self.step_size = float(attrs['stepSize'])
-        except KeyError:
-            logger.warning(f"FMU '{self.name}' does not specify preferred step size")
+        if self.fixed_internal_step_size:
+            logger.debug(f"FMU '{self.name}': fixedInternalStepSize={self.step_size}s takes precedence over "
+                         f"stepSize={attrs.get('stepSize')}.")
+        else:
+            try:
+                self.step_size = float(attrs['stepSize'])
+            except KeyError:
+                logger.warning(f"FMU '{self.name}' does not specify a preferred step size.")
         self.start_time = float(attrs.get("startTime", 0.0))
         self.stop_time = float(attrs.get("stopTime", self.start_time + 1.0))
 
@@ -352,18 +405,10 @@ class EmbeddedFMU(OperationAbstract):
         self.number_of_continuous_states, self.number_of_event_indicators = \
             self.model_description.model_exchange_sizes(self.name)
 
-        osname = {
-            "win64": "Windows",
-            "linux64": "Linux",
-            "darwin64": "Darwin",
-            "x86_64-windows": "Windows",
-            "x86_64-linux": "Linux",
-            "aarch64-darwin": "Darwin"
-        }
         try:
             for directory in (Path(self.fmu.tmp_directory) / "binaries").iterdir():
-                if directory.is_dir() and str(directory.stem) in osname:
-                    self.platforms.add(osname[str(directory.stem)])
+                if directory.is_dir() and str(directory.stem) in PLATFORM_OS:
+                    self.platforms.add(PLATFORM_OS[str(directory.stem)])
         except FileNotFoundError:
             pass  # no binaries
 

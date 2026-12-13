@@ -41,7 +41,8 @@ Major features:
 - Add binary interfaces. Typical use case is porting 32-bit FMUs to 64-bit systems (or vice versa). 
 - Combine FMUs into [FMU Containers](https://grouperenault.github.io/fmu_manipulation_toolbox/user-guide/fmucontainer/container/) and allow your favourite FMI tool to orchestrate complex assembly of FMUs.
 
-FMI versions 2.0 and 3.0 are supported.
+FMI versions 2.0 and 3.0 are supported, as well as the layered standards FMI-LS-BUS (networks of FMUs in a container)
+and FMI-LS-XCP (checker, XCP services of the FMUs of a container).
 
 # ⚙️ Installation
 
@@ -53,7 +54,7 @@ Two options available to install FMU Manipulation Toolbox:
   - pip ≥ 21.3. The Python dependencies are declared in [`pyproject.toml`](https://github.com/grouperenault/fmu_manipulation_toolbox/blob/main/pyproject.toml)
     and installed by `pip install .` (see [Development](#-development)).
   - C compiler with C23 support (for the container) or C99 (for remoting)
-  - CMake ≥ 3.21
+  - CMake ≥ 3.25
 
 By default, `pip install fmu-manipulation-toolbox` only installs the **CLI** and **Python API** (no GUI toolkit
 required). If you also want the **Graphical User Interfaces** (`fmutoolbox`, `fmutool-gui`, `fmueditor`,
@@ -70,6 +71,13 @@ extra:
 
 ```bash
 pip install "fmu-manipulation-toolbox[mcp]"
+```
+
+With Claude Code, the `fmutool` plugin adds skills to inspect FMUs, edit their interface and build containers
+([Agent skills](docs/user-guide/agent-skills.md)); they need version 2.1 or later of the toolbox:
+
+```
+/plugin install fmu-manipulation-toolbox --marketplace grouperenault/fmu_manipulation_toolbox
 ```
 
 
@@ -106,7 +114,7 @@ FMU Manipulation Toolbox comes with the following commands:
 - `fmutool-gui`: a graphical interface for `fmutool`.
 - `fmucontainer`: to combine FMUs inside FMU Containers.
 - `fmusplit`: to extract FMUs from a FMU Container.
-- (experimental) `datalog2pcap`: to convert logs from FMU containers to PCAP files.
+- `datalog2pcap`: to convert the LS-BUS logs of FMU containers to PCAPNG files for Wireshark.
 
 
 # 🚀 API
@@ -211,6 +219,9 @@ All operations are located in [`operations.py`](https://github.com/grouperenault
 | `OperationTrimUntil` | Trim variable names up to a given separator |
 
 > 📖 Full documentation is available on the [documentation website](https://grouperenault.github.io/fmu_manipulation_toolbox/).
+>
+> The documentation of the development version (`integration` branch) is published on the
+> [development documentation website](https://grouperenault.github.io/fmu_manipulation_toolbox/integration/).
 
 
 # 🏗️ Project Architecture
@@ -224,6 +235,7 @@ fmu_manipulation_toolbox/      # Python package
 ├── container/                 #   FMU Container builder (writes container.txt for the C runtime)
 ├── assembly.py                #   Assembly description parsing
 ├── checker.py                 #   FMU compliance checker
+├── ls.py                      #   Layered standards (manifests of LS-BUS and LS-XCP)
 ├── remoting.py                #   32/64-bit remoting support
 └── ...
 container/                     # C source code for FMU Container runtime
@@ -236,7 +248,7 @@ docs/                          # Documentation source (MkDocs Material)
 Key design points:
 - **Pure Python manipulation**: analyzing and altering FMUs is done entirely in Python — no compilation required.
 - **Native C code**: the FMU Container runtime is implemented in C (C23) and the Remoting feature in C (C99). These are compiled with CMake and shipped as pre-built binaries in `resources/`.
-- **FMI 2.0 & 3.0**: both FMI standards are supported across all features.
+- **FMI-2 & FMI-3**: both FMI standards are supported across all features.
 
 
 # 🧑‍💻 Development
@@ -245,7 +257,7 @@ Key design points:
 
 - Python ≥ 3.10
 - C compiler with C23 support (for the container) or C99 (for remoting) — only needed for building the container/remoting binaries
-- CMake ≥ 3.21 — only needed for building the C code
+- CMake ≥ 3.25 — only needed for building the C code
 
 ### Setup
 
@@ -265,16 +277,15 @@ pip install -e ".[all]"
 
 ### Building C code (optional)
 
-The container and remoting binaries can be built with CMake:
+The container and remoting binaries are built with CMake, from the root of the repository, through the preset of
+the platform (`win64`, `win32`, `linux64`, `linux32` or `darwin64`):
 
 ```bash
-cd container
-mkdir -p build && cd build
-cmake ..
-cmake --build .
+cmake --list-presets
+cmake --workflow --preset <preset>
 ```
 
-Same process applies for the `remoting/` directory.
+See the [Installation Guide](docs/installation.md) for the presets and the options.
 
 ### Running tests
 
@@ -298,6 +309,16 @@ mkdocs serve
 ```
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
+
+The documentation channel is selected by environment variables whose defaults are the stable values. The
+development documentation (published from the `integration` branch) is built with:
+
+```bash
+DOC_CHANNEL=integration \
+DOC_SITE_URL=https://grouperenault.github.io/fmu_manipulation_toolbox/integration/ \
+DOC_EDIT_URI=edit/integration/docs/ \
+mkdocs build
+```
 
 
 # 🤝 Contributing

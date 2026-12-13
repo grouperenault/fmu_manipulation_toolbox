@@ -137,19 +137,29 @@ menu:
 python tools/screenshots.py                 # every screenshot, written into docs/
 python tools/screenshots.py --list          # their names and files
 python tools/screenshots.py fmutool canvas-menu
+python tools/screenshots.py --launcher-version 2.1 launcher   # the launcher of a release, before its tag
 ```
+
+The published screenshots of 2.1 are made with PySide6 6.11.2 on macOS 27; 6.12.0 gives the same images. Look at
+each image before committing it: the check boxes of the tables must be drawn (some versions of the native macOS
+style drew none, or one per table, before the tables drew them with images), and commit only the images whose
+content changed, not those that differ by rendering details (antialiasing, scroll bars).
 
 ## Announcement carousel
 
-The slides announcing version 2.0, shown on the page [What's new in 2.0](../whats-new.md) and posted on LinkedIn,
-are drawn by `tools/make_carousel.py` (texts in its `SLIDES`, images from the documentation and the resources of
-the package). PySide6 is needed. It writes into one directory the PDF of the LinkedIn post, a PNG preview and the
-WebP slides of the documentation; copy the WebP files into `docs/assets/release-2.0/`:
+The slides announcing a version (`VERSION`, 2.1 now), shown on the page [What's new](../whats-new.md) and posted on
+LinkedIn, are drawn by `tools/make_carousel.py` (texts in its `SLIDES`, images from the resources of the package;
+the slides of the previous versions are in the history of the script). PySide6 is needed. It writes into one
+directory the PDF of the LinkedIn post, a PNG preview and the WebP slides of the documentation; copy the WebP files
+into `docs/assets/release-<VERSION>/`:
 
 ```bash
 python tools/make_carousel.py --out /tmp/carousel
-cp /tmp/carousel/*.webp docs/assets/release-2.0/
+cp /tmp/carousel/*.webp docs/assets/release-2.1/
 ```
+
+The page of the previous version is kept as `whats-new-<version>.md` (e.g. [What's new in
+2.0](../whats-new-2.0.md)), linked at the end of the new page.
 
 The LinkedIn post uses a shorter carousel, sized for LinkedIn: the cover, one slide per main new feature and the
 call to action, whose QR code points to the documentation (`LINKEDIN_SLIDES`). `--linkedin` writes only its PDF and
@@ -194,8 +204,11 @@ release tagged `V1.9.4.2` is published as `1.9.4.2`, and any other commit gets a
 `1.9.4.3.dev79+g230faf6`. There is no version number to edit in the sources. A clone needs the tags
 (`git fetch --tags`) to compute it; a shallow clone gives `0.1.dev1+g<commit>`.
 
-Pre-releases use `rc` tags (`V2.0.0rc1`). Never use `dev` tags (`V0.0dev3`): setuptools-scm cannot compute the
-version of the later commits from them, and every build fails.
+Pre-releases use `a`, `b` or `rc` tags (`V2.1a1`, `V2.0b3`, `V2.0.0rc1`): they are published on PyPI as
+pre-releases, that `pip` installs only when asked (`--pre`, or a requirement naming a pre-release). Never use `dev`
+tags but `.dev0` (`V2.1.dev1`, `V0.0dev3`): setuptools-scm cannot compute the version of the later commits from them,
+and every build fails. The release workflow refuses such tags before publishing (`tools/check_release_tag.py`, which
+also checks the version setuptools-scm computes for the tag and for a commit after it).
 
 ### Building
 

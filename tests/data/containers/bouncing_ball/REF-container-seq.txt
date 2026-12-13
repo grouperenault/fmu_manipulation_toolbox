@@ -1,14 +1,14 @@
-# Version 7
-# Container flags <MT> <Profiling> <Sequential>
-1 0 1
+# Version 11
+# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+1 0 1 50 0
 # Internal time step in seconds
 0.001
 # NB of embedded FMU's
 2 0
-bb_position.fmu 2 0
+bb_position.fmu 2 0 0
 bb_position
 {8fbd9f16-ceaa-97ed-127f-987a60b25648}
-bb_velocity.fmu 2 0
+bb_velocity.fmu 2 0 0
 bb_velocity
 {abf5f61d-b459-3641-3a2c-1e594b990280}
 # Initialization order of the embedded FMU's
@@ -349,5 +349,5 @@ bb_velocity
 0
 # Reset trigger of bb_velocity.fmu: <LOCAL_OFFSET>
 -1
-# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> [<FMU_VR> <VR>]
+# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> <VARIABILITY> <INTERVAL> <SHIFT> [...]
 0 0

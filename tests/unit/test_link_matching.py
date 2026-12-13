@@ -8,9 +8,27 @@ import time
 import pytest
 
 from fmu_manipulation_toolbox.gui.fmucontainer.details.link_matching import (
-    PortInfo, Checks, SameNameRule, AffixRule, RegexRule, SimilarityRule,
-    suggest, link_status, staged_statuses, normalize, with_overlaps, OK, WARNING, ERROR,
-    ALREADY_FED, SIZE_MISMATCH, INCOMPATIBLE_TYPE, LOSSY, UNIT_MISMATCH, SIMILAR_NAME, DUPLICATE_TARGET,
+    ALREADY_FED,
+    DUPLICATE_TARGET,
+    ERROR,
+    INCOMPATIBLE_TYPE,
+    LOSSY,
+    OK,
+    SIMILAR_NAME,
+    SIZE_MISMATCH,
+    UNIT_MISMATCH,
+    WARNING,
+    AffixRule,
+    Checks,
+    PortInfo,
+    RegexRule,
+    SameNameRule,
+    SimilarityRule,
+    link_status,
+    normalize,
+    staged_statuses,
+    suggest,
+    with_overlaps,
 )
 
 pytestmark = [pytest.mark.unit]
@@ -90,7 +108,7 @@ def test_invalid_regex_matches_nothing():
     # An Enumeration is handled as an integer by the container (`EmbeddedFMU.port_attrs`).
     (out("x", "Enumeration"), inp("x", "Int32"), None, OK, ()),
     (out("x", "Enumeration"), inp("x", "Float64"), None, WARNING, (LOSSY,)),   # as integer32 → real64
-    # FMI 3.0 accesses an Enumeration as an Int64.
+    # FMI-3 accesses an Enumeration as an Int64.
     (PortInfo("x", "output", "Enumeration", 3), inp("x", "Int64"), None, OK, ()),
     (PortInfo("x", "output", "Enumeration", 3), inp("x", "Int32"), None, WARNING, (LOSSY,)),   # integer64 → 32
     (out("x", "Integer"), PortInfo("x", "input", "Enumeration", 3), None, OK, ()),             # integer32 → 64

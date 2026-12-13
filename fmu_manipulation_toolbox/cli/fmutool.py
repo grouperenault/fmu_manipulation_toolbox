@@ -1,24 +1,46 @@
 import argparse
+import logging
 import os
 import shlex
 import sys
 
-from .utils import setup_logger, close_logger, make_wide, ParagraphHelpFormatter, ExitCode, ErrorCounter
-from ..operations import (OperationSummary, OperationError, OperationRemoveRegexp,
-                          OperationRemoveSources, OperationTrimUntil, OperationKeepOnlyRegexp, OperationMergeTopLevel,
-                          OperationStripTopLevel, OperationRenameFromCSV, OperationSaveNamesToCSV, FMU, FMUError)
-from ..remoting import  (OperationAddFrontendWin32, OperationAddFrontendWin64, OperationAddRemotingWin32,
-                         OperationAddRemotingWin64)
-from ..checker import get_checkers
+from ..checker import OperationLsRefCheck, get_checkers
 from ..compiler import OperationCompileSources
-from ..version import __version__ as version
 from ..help import Help
+from ..model_description import ModelDescription
+from ..operations import (
+    FMU,
+    FMUError,
+    OperationError,
+    OperationKeepOnlyRegexp,
+    OperationMergeTopLevel,
+    OperationRemoveRegexp,
+    OperationRemoveSources,
+    OperationRenameFromCSV,
+    OperationSaveNamesToCSV,
+    OperationStripTopLevel,
+    OperationSummary,
+    OperationTrimUntil,
+)
+from ..remoting import (
+    OperationAddFrontendWin32,
+    OperationAddFrontendWin64,
+    OperationAddRemotingWin32,
+    OperationAddRemotingWin64,
+)
+from ..version import __version__ as version
+from .utils import ErrorCounter, ExitCode, ParagraphHelpFormatter, close_logger, make_wide, setup_logger
+
+
+def _quoted(names) -> str:
+    """The names between single quotes, separated by commas: `'a', 'b'`."""
+    return ", ".join(f"'{name}'" for name in names)
 
 
 def fmutool():
     logger = setup_logger()
 
-    logger.info(f"FMU Manipulation Toolbox version {version}")
+    logger.info(f"FMU Manipulation Toolbox version {version}.")
     help_message = Help()
 
     parser = argparse.ArgumentParser(prog='fmutool',
@@ -74,12 +96,23 @@ def fmutool():
     add_option('-only-inputs', action='append_const', dest='apply_on', const='input')
     add_option('-only-outputs', action='append_const', dest='apply_on', const='output')
     add_option('-only-locals', action='append_const', dest='apply_on', const='local')
+    fmi_types = list(dict.fromkeys(ModelDescription.FMI2_VARIABLE_TYPES + ModelDescription.FMI3_VARIABLE_TYPES))
+    add_option('-only-type', action='append', dest='types', choices=fmi_types, metavar='type')
+    add_option('-only-variability', action='append', dest='variabilities',
+               choices=ModelDescription.VARIABILITIES, metavar='variability')
     # Checker
     add_option('-summary', action='append_const', dest='operations_list', const=OperationSummary())
     checkers = [checker() for checker in get_checkers()]
     add_option('-check', action='append_const', dest='operations_list', const=checkers)
+    add_option('-ref-rtol', action='store', dest='ref_rtol', type=float, metavar='rtol')
+    add_option('-ref-atol', action='store', dest='ref_atol', type=float, metavar='atol')
+    add_option('-ref-timeout', action='store', dest='ref_timeout', type=float, metavar='seconds')
+    # Logging
+    add_option('-debug', action='store_true', dest='debug')
 
     cli_options = parser.parse_args(sys.argv[1:])
+    if cli_options.debug:
+        logger.setLevel(logging.DEBUG)
     # handle the "no operation" use case
     if not cli_options.operations_list:
         cli_options.operations_list = []
@@ -89,7 +122,7 @@ def fmutool():
                           "-link-libraries": cli_options.link_libraries}
     given = [option for option, value in compile_parameters.items() if value is not None]
     if given and compile_operation not in cli_options.operations_list:
-        logger.fatal(f"{', '.join(given)} need(s) '-compile-sources'.")
+        logger.critical(f"{', '.join(given)} need(s) '-compile-sources'.")
         close_logger(logger)
         sys.exit(ExitCode.USAGE_ERROR)
     posix = os.name != "nt"
@@ -98,31 +131,51 @@ def fmutool():
     compile_operation.libraries = [name.strip() for name in (cli_options.link_libraries or "").split(",")
                                    if name.strip()]
 
+    ref_parameters = {"-ref-rtol": ("rtol", cli_options.ref_rtol), "-ref-atol": ("atol", cli_options.ref_atol),
+                      "-ref-timeout": ("timeout", cli_options.ref_timeout)}
+    given = [option for option, (_, value) in ref_parameters.items() if value is not None]
+    if given and checkers not in cli_options.operations_list:
+        logger.critical(f"{', '.join(given)} need(s) '-check'.")
+        close_logger(logger)
+        sys.exit(ExitCode.USAGE_ERROR)
+    if given:
+        settings = {name: value for name, value in ref_parameters.values() if value is not None}
+        try:
+            # The list `checkers` is the one of '-check': its LS-REF checker is replaced in place.
+            for i, checker in enumerate(checkers):
+                if isinstance(checker, OperationLsRefCheck):
+                    checkers[i] = OperationLsRefCheck(**settings)
+        except ValueError as error:
+            logger.critical(f"Invalid setting of FMI-LS-REF: {error}.")
+            close_logger(logger)
+            sys.exit(ExitCode.USAGE_ERROR)
+
     if cli_options.fmu_input == cli_options.fmu_output:
-        logger.fatal(f"'-input' and '-output' should point to different files.")
+        logger.critical("'-input' and '-output' should point to different files.")
         close_logger(logger)
         sys.exit(ExitCode.USAGE_ERROR)
 
-    logger.info(f"READING Input='{cli_options.fmu_input}'")
+    logger.info(f"Reading '{cli_options.fmu_input}'.")
     try:
         fmu = FMU(cli_options.fmu_input)
     except FMUError as reason:
-        logger.fatal(f"{reason}")
+        logger.critical(f"{reason}")
         close_logger(logger)
         readable = os.path.isfile(cli_options.fmu_input) and os.access(cli_options.fmu_input, os.R_OK)
         sys.exit(ExitCode.INVALID_INPUT if readable else ExitCode.INPUT_UNREADABLE)
 
     if cli_options.apply_on:
-        logger.info("Applying operation for :")
-        for causality in cli_options.apply_on:
-            logger.info(f"     - causality = {causality}")
+        logger.info(f"Operations restricted to causality {_quoted(cli_options.apply_on)}.")
+    if cli_options.types:
+        logger.info(f"Operations restricted to type {_quoted(cli_options.types)}.")
+    if cli_options.variabilities:
+        logger.info(f"Operations restricted to variability {_quoted(cli_options.variabilities)}.")
 
     # Checker operations are added as a list into operations_list
     def operation_iterator():
         for op in cli_options.operations_list:
             if isinstance(op, list):
-                for sub_op in op:
-                    yield sub_op
+                yield from op
             else:
                 yield op
 
@@ -130,18 +183,19 @@ def fmutool():
     check_errors = ErrorCounter()
     with fmu:
         for operation in operation_iterator():
-            logger.info(f"     => {operation}")
+            logger.info(f"Operation: {operation}.")
             is_check = any(operation is checker for checker in checkers)
             if is_check:
                 logger.addHandler(check_errors)
             try:
-                fmu.apply_operation(operation, cli_options.apply_on)
+                fmu.apply_operation(operation, cli_options.apply_on, types=cli_options.types,
+                                    variabilities=cli_options.variabilities)
             except OperationError as reason:
-                logger.fatal(f"{reason}")
+                logger.critical(f"{reason}")
                 close_logger(logger)
                 sys.exit(ExitCode.OPERATION_FAILED)
             except FMUError as reason:  # unreadable modelDescription.xml
-                logger.fatal(f"{reason}")
+                logger.critical(f"{reason}")
                 close_logger(logger)
                 sys.exit(ExitCode.INVALID_INPUT)
             finally:
@@ -150,21 +204,25 @@ def fmutool():
 
         try:
             if cli_options.extract_description:
-                logger.info(f"WRITING ModelDescriptor='{cli_options.extract_description}'")
+                logger.info(f"Writing '{cli_options.extract_description}'.")
                 fmu.save_descriptor(cli_options.extract_description)
 
             if cli_options.fmu_output:
-                logger.info(f"WRITING Output='{cli_options.fmu_output}'")
+                logger.info(f"Writing '{cli_options.fmu_output}'.")
                 fmu.repack(cli_options.fmu_output)
             else:
-                logger.info(f"INFO    Modified FMU is not saved. If necessary use '-output' option.")
-        except (FMUError, OSError) as reason:
-            logger.fatal(f"FATAL ERROR: {reason}")
+                logger.info("Modified FMU is not saved. If necessary, use the '-output' option.")
+        except FMUError as reason:
+            logger.critical(f"{reason}")
+            close_logger(logger)
+            sys.exit(ExitCode.OUTPUT_ERROR)
+        except OSError as reason:
+            logger.critical(f"Cannot write the output: {reason}.")
             close_logger(logger)
             sys.exit(ExitCode.OUTPUT_ERROR)
 
     if check_errors.count:
-        logger.error(f"-check: {check_errors.count} error(s) found.")
+        logger.error(f"'-check' found {check_errors.count} error(s).")
         close_logger(logger)
         sys.exit(ExitCode.CHECK_FAILED)
 

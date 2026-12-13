@@ -27,27 +27,32 @@ the Container Builder GUI, every action is applied to the **live canvas** and
 the user watches it happen; when it runs standalone (`fmutool-mcp`), the
 assembly only exists in the server until you export or build it. Either way
 the workflow is identical — but in the standalone case, nothing is visible to
-the user before `save_as_json` or `save_as_fmu`, so describe what you do.
+the user before `save_assembly` or `save_as_fmu`, so describe what you do.
 
 Recommended workflow:
 1. `list_fmus` to see what is already on the canvas.
-2. `inspect_fmu_file(path)` to look at a candidate file *without* adding it.
+2. `inspect_fmu_file(path)` to look at a candidate file *without* adding it;
+   `inspect_ssp(path)` likewise for an SSP file. To edit an existing assembly,
+   `import_assembly(path)` loads a JSON, CSV or SSP file: read its `warnings`,
+   and confirm with the user before `replace=True`, which drops the assembly.
 3. `add_fmu(path)` for each FMU file the user wants to combine. The answer
    already summarises the FMU (counts per causality, FMI version).
 4. `list_fmu_ports(fmu)` to discover the ports of an FMU on the canvas.
-5. `add_link(from_fmu, from_port, to_fmu, to_port)` to connect an OUTPUT of one
-   FMU to an INPUT of another. Types should be compatible. Use `add_links`
-   to create several at once.
+5. `add_links(links)` to connect OUTPUTs of one FMU to INPUTs of another, each
+   link being `{from_fmu, from_port, to_fmu, to_port}`. Types should be
+   compatible.
 6. `expose_input` / `expose_output` to surface ports on the container boundary
    (only needed when auto_input/auto_output are disabled or for clarity).
 7. `set_start_value(fmu, port, value)` for initial values / parameters.
 8. `set_container_options({...})` for step_size, mt, profiling, sequential,
-   auto_link, auto_input, auto_output, auto_parameter, auto_local.
+   auto_link, auto_input, auto_output, auto_parameter, auto_local, and
+   me_solver (euler or rk4: the solver of the Model-Exchange FMUs).
 9. `analyze_assembly` to review the assembly before building: `mode='summary'`
    for its structure, `mode='lint'` for its known traps. `get_assembly_json`
    gives the details, one container (`node`) and one section at a time when
    the assembly is large.
-10. `save_as_json(path)` to save the description, or
+10. `save_assembly(path)` to save the description (`.json`, or `.ssp` with the
+    FMUs embedded and the routing resolved), or
     `save_as_fmu(path, fmi_version=2|3, datalog=False)` to build the container.
 
 To undo: `remove_link` drops a link, `unset_start_value` drops a start value
@@ -60,7 +65,7 @@ Tips:
   `name_pattern='^engine_'` rather than paging through an industrial FMU, and
   check the `truncated` flag before concluding that a port does not exist.
 - `auto_link` connects same-named/typed ports automatically at build time, so
-  you often only need explicit `add_link` for ports whose names differ. Links
+  you often only need explicit `add_links` for ports whose names differ. Links
   it creates are derived at build time: `remove_link` cannot undo them, you
   have to disable the option.
 - `add_links` applies its links in order and independently: a rejected one
@@ -71,7 +76,8 @@ Tips:
 
 Known limit: **nested containers** cannot be created from here. The tools
 add FMUs to a single, flat container. If the user needs a hierarchy, say so and
-point them at the Container Builder GUI or a JSON description. An assembly
+point them at the Container Builder GUI or a JSON description. Standalone,
+`import_assembly` refuses a file with sub-containers. An assembly
 with sub-containers loaded in the GUI can still be read: `analyze_assembly`
 and `get_assembly_json` take the name of a container as `node`.
 
@@ -84,10 +90,14 @@ Beyond assembling, single-FMU tools are also available. They read or rewrite
 **one** `.fmu` file and never touch the assembly:
 - `summarize_fmu(path)` — identity, capabilities, platforms, port counts.
 - `check_fmu(path)` — FMI schema conformity and registered checkers.
-- `dump_ports_csv(fmu, path)` / `rename_ports_from_csv(fmu, csv, output)` —
-  bulk renaming. An **empty** new name **removes** the port.
+- `describe_port(fmu, port)` — everything declared about one port: min, max,
+  nominal, declared type, aliases, terminals.
+- `rename_ports(fmu, output, mapping=...)` — renaming from a mapping, or from
+  a CSV written by `dump_ports_csv(fmu, path)` (bulk renaming). An **empty**
+  new name **removes** the port.
 - `apply_operation(fmu, output, operation, ...)` — prefix stripping, trimming
-  and regexp filtering of port names.
+  and regexp filtering of port names, restricted with `causality`, `type` and
+  `variability` if needed.
 
 These rewrite the FMU interface, so they produce a **new** file and leave the
 source untouched. Warn the user that anything already connected to the old
@@ -105,8 +115,8 @@ FMI_CONVENTIONS = """\
 ## Causality — what a port may be used for
 | Causality | Meaning | Usable as |
 |---|---|---|
-| `input` | Value provided from outside at each step | **destination** of `add_link`, `expose_input`, `set_start_value` |
-| `output` | Value produced by the FMU | **source** of `add_link`, `expose_output` |
+| `input` | Value provided from outside at each step | **destination** of `add_links`, `expose_input`, `set_start_value` |
+| `output` | Value produced by the FMU | **source** of `add_links`, `expose_output` |
 | `parameter` | Constant over the simulation, set before it starts | `set_start_value` only |
 | `calculatedParameter` | Derived by the FMU from other parameters | read-only |
 | `local` | Internal variable, observable but not connectable | read-only |
@@ -120,8 +130,8 @@ A link always goes **output → input**. Linking anything else is rejected.
 start value on a `constant` is at best ignored.
 
 ## Types
-FMI 2.0 uses `Real`, `Integer`, `Boolean`, `String`, `Enumeration`.
-FMI 3.0 splits reals and integers by width: `Float32`/`Float64`,
+FMI-2 uses `Real`, `Integer`, `Boolean`, `String`, `Enumeration`.
+FMI-3 splits reals and integers by width: `Float32`/`Float64`,
 `Int8`...`UInt64`, plus `Boolean`, `String`, `Binary`, `Clock`.
 
 The container converts between numeric types when a link requires it, but the
@@ -142,7 +152,7 @@ check the `unit` field of `list_fmu_ports` before wiring physical quantities.
 A container is a plain FMU, so it can be embedded into another container. It
 runs the embedded FMUs with a fixed internal step (`step_size`) and exposes
 only the ports you chose to expose.
-"""
+"""  # noqa: E501 -- a row of a Markdown table cannot be wrapped
 
 
 def container_options_reference(options: list[dict[str, Any]]) -> str:
@@ -210,7 +220,7 @@ Follow this procedure:
    `causality=['output']` or `name_pattern` on large FMUs, and never guess a
    port name.
 4. **Route** — `auto_link` is on by default and already connects ports sharing
-   a name and a type. Only call `add_link` for ports whose names differ.
+   a name and a type. Only call `add_links` for ports whose names differ.
    Connect an OUTPUT to an INPUT. Flag lossy conversions and mismatched units
    (see `fmi://conventions`) instead of wiring them silently.
 5. **Boundary** — rely on `auto_input`/`auto_output` unless the user asked for

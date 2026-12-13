@@ -18,8 +18,11 @@ from pathlib import Path
 #: Size of the synthetic FMU: the order of magnitude of industrial FMUs.
 LARGE_FMU_VARIABLES = 5000
 
-#: Budgets checked by the tests.
-DEFINITIONS_BUDGET = 17_000
+#: Budgets checked by the tests. The definitions were raised from 17 000 when `describe_port`, `rename_ports` and the
+#: filters by type and variability were added, after the descriptions were compacted (docs/local/agent_skills.md);
+#: then to 18 200 for the container option `mt_threshold` (docs/local/done/perf_maintainability.md, D13); then to
+#: 18 300 for the container option `me_solver` (docs/local/done/me_solver_option.md, step 7).
+DEFINITIONS_BUDGET = 18_300
 RESULT_BUDGET = 12_000
 
 
@@ -187,12 +190,17 @@ def default_calls(directory: Path) -> dict[str, tuple[str, dict]]:
         "check_fmu": ("check_fmu", {"path": large}),
         "check_fmu-broken": ("check_fmu", {"path": broken}),
         "get_assembly_json": ("get_assembly_json", {}),
+        "describe_port": ("describe_port", {"fmu": large, "port": "Subsystem0.Block0.signal_0"}),
+        # A mapping of names absent from the FMU: the report lists only the first ones.
+        "rename_ports-unknown": ("rename_ports", {"fmu": large, "output": str(directory / "renamed.fmu"),
+                                                  "mapping": {f"missing_{i}": "x" for i in range(1000)}}),
     }
 
 
 async def measure(directory: Path) -> dict[str, str]:
     """Texts of the tool definitions and of the default calls, the large FMUs being in `directory`."""
     import fastmcp
+
     from fmu_manipulation_toolbox.assistant import PathPolicy, build_server
     from fmu_manipulation_toolbox.assistant.headless import HeadlessAssemblyBridge
 
@@ -213,6 +221,7 @@ async def measure_assembly(assembly: dict, directory: Path) -> dict[str, str]:
     the GUI bridge does.
     """
     import fastmcp
+
     from fmu_manipulation_toolbox.assistant import build_server
     from fmu_manipulation_toolbox.assistant.headless import HeadlessAssemblyBridge
 

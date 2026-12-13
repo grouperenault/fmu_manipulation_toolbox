@@ -10,7 +10,6 @@ from .layout import ValueReferenceTable
 from .rules import ContainerPort
 from .types import ALL_TYPES, START_VALUE_TYPES
 
-
 logger = logging.getLogger("fmu_manipulation_toolbox")
 
 
@@ -23,6 +22,10 @@ class IOReference:
 
     def __str__(self) -> str:
         return f"{self.local_offset} {self.dim} {self.fmu_vr}"
+
+
+#: [type][fmu_name][clock_vr] -> [IOReference]
+IOReferences = defaultdict[str, defaultdict[str, defaultdict[int | None, list[IOReference]]]]
 
 
 class FMUIOList:
@@ -44,11 +47,15 @@ class FMUIOList:
 
     def __init__(self, vr_table: ValueReferenceTable):
         self.vr_table = vr_table
-        self.inputs = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))  # [type][fmu][clock_vr] -> [IOReference]
-        self.nb_clocked_inputs = defaultdict(lambda: defaultdict(lambda: 0))
-        self.outputs = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))  # [type][fmu][clock_vr] -> [IOReference]
-        self.nb_clocked_outputs = defaultdict(lambda: defaultdict(lambda: 0))
-        self.start_values = defaultdict(lambda: defaultdict(list)) # [type][fmu] -> [(fmu_vr, dim, reset, value)]
+        # [type][fmu][clock_vr] -> [IOReference]
+        self.inputs: IOReferences = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        self.nb_clocked_inputs: defaultdict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(lambda: 0))
+        # [type][fmu][clock_vr] -> [IOReference]
+        self.outputs: IOReferences = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        self.nb_clocked_outputs: defaultdict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(lambda: 0))
+        # [type][fmu] -> [(fmu_vr, dim, reset, value)]
+        self.start_values: defaultdict[str, defaultdict[str, list[tuple[int, int, int, str]]]] = \
+            defaultdict(lambda: defaultdict(list))
 
     def add_input(self, cport: ContainerPort, local_vr: int):
         """Register an input mapping for an embedded FMU port.
@@ -75,19 +82,17 @@ class FMUIOList:
             try:
                 clock = self.vr_table.get_local_clock(cport)
             except KeyError:
-                logger.error(f"Cannot expose clocked {direction}: {cport}")
+                logger.error(f"Cannot expose the clocked {direction} {cport.label}.")
                 return
             nb_clocked[cport.port.type_name][cport.fmu.name] += 1
 
-        dim = cport.port.size()
         local_offset = self.vr_table.vr_to_local[local_vr]
-        fmu_vr = cport.port.vr
         references_of_fmu = references[cport.port.type_name][cport.fmu.name][clock]
-        if dim > 1 and cport.fmu.fmi_version == 2:
-            # FMI-2 array aggregate: one exchange per scalar element, with consecutive value references.
-            references_of_fmu.extend(IOReference(local_offset + k, 1, fmu_vr + k) for k in range(dim))
+        if cport.port.is_fmi2_aggregate:
+            # FMI-2 array aggregate: one exchange per scalar element, with the value reference of each element.
+            references_of_fmu.extend(IOReference(local_offset + k, 1, vr) for k, vr in enumerate(cport.port.vrs))
         else:
-            references_of_fmu.append(IOReference(local_offset, dim, fmu_vr))
+            references_of_fmu.append(IOReference(local_offset, cport.port.size(), cport.port.vr))
 
     def add_start_value(self, cport: ContainerPort, value: str):
         """Register a start value for an embedded FMU port.
@@ -96,25 +101,26 @@ class FMUIOList:
             cport (ContainerPort): The embedded FMU port.
             value (str): The start value.
         """
-        reset = 1 if cport.port.causality == "input" else 0
+        # <RESET>: 2 = structural parameter, set in Configuration Mode; 1 = input, set again in Initialization Mode
+        if cport.port.causality == "structuralParameter":
+            reset = 2
+        else:
+            reset = 1 if cport.port.causality == "input" else 0
         if cport.port.type_name.startswith("boolean"):
             if value == "true" or value == "1":
                 value = "1"
             else:
                 value = "0"
 
-        fmu_vr = cport.port.vr
-        dim = cport.port.size()
-        if dim > 1 and cport.fmu.fmi_version == 2:
+        if cport.port.is_fmi2_aggregate:
             tokens = str(value).split(' ')
             if len(tokens) == 1:
-                tokens = tokens * dim
-            for k, token in zip(range(dim), tokens):
-                self.start_values[cport.port.type_name][cport.fmu.name].append(
-                    (fmu_vr + k, 1, reset, token))
+                tokens = tokens * len(cport.port.vrs)
+            for vr, token in zip(cport.port.vrs, tokens, strict=False):
+                self.start_values[cport.port.type_name][cport.fmu.name].append((vr, 1, reset, token))
         else:
             self.start_values[cport.port.type_name][cport.fmu.name].append(
-                (fmu_vr, cport.port.size(), reset, value))
+                (cport.port.vr, cport.port.size(), reset, value))
 
     def write_txt(self, fmu_name: str, txt_file: IO) -> None:
         """Write the I/O mapping for one FMU to the `container.txt` file.
@@ -209,16 +215,21 @@ class InvolvedFMU:
             return self[fmu_name]
         return default
 
-    def write_txt(self, txt_file: IO) -> dict[str, int]:
+    def write_txt(self, txt_file: IO, configured: set[str] | frozenset[str] = frozenset()) -> dict[str, int]:
+        """Write the declarations of the embedded FMUs. `configured`: names of the FMUs whose structural parameters
+        are set by the container, in Configuration Mode (`<has_configuration_mode>`)."""
         print(f"{len(self.fmu_cs)} {len(self.fmu_me)}", file=txt_file)
         fmu_rank: dict[str, int] = {}
         for i, fmu in enumerate(self.values()):
+            has_configuration_mode = int(fmu.name in configured)
             if fmu.is_me:
-                # ME entries: <filename> <fmi_version> <nx> <nz> / <identifier> / <guid>
-                print(f"{fmu.name} {fmu.fmi_version} {fmu.number_of_continuous_states} {fmu.number_of_event_indicators}", file=txt_file)
+                # ME entries: <filename> <fmi_version> <nx> <nz> <has_configuration_mode> / <identifier> / <guid>
+                print(f"{fmu.name} {fmu.fmi_version} {fmu.number_of_continuous_states} "
+                      f"{fmu.number_of_event_indicators} {has_configuration_mode}", file=txt_file)
             else:
-                # CS entries: <filename> <fmi_version> <has_event_mode> / <identifier> / <guid>
-                print(f"{fmu.name} {fmu.fmi_version} {int(fmu.has_event_mode)}", file=txt_file)
+                # CS entries: <filename> <fmi_version> <has_event_mode> <has_configuration_mode> / <identifier> / <guid>
+                print(f"{fmu.name} {fmu.fmi_version} {int(fmu.has_event_mode)} {has_configuration_mode}",
+                      file=txt_file)
 
             print(f"{fmu.model_identifier}", file=txt_file)
             print(f"{fmu.guid}", file=txt_file)
@@ -230,9 +241,13 @@ class InvolvedFMU:
 @dataclass
 class Clock:
     """Clock of an embedded FMU scheduled by the importer: its value reference in the FMU, and the local variable of
-    the container that feeds it."""
+    the container that feeds it, how it ticks and, when the FMU declares them, its interval and its shift (-1 if not
+    declared)."""
     fmu_vr: int
     vr: int
+    variability: str
+    interval: str
+    shift: str
 
 
 class ClockList:
@@ -260,7 +275,10 @@ class ClockList:
             cport (ContainerPort): The clocked port on the embedded FMU.
             vr (int): The local value reference of the clock.
         """
-        self.clocks_per_fmu[self.fmu_index[cport.fmu.name]].append(Clock(cport.port.vr, vr))
+        port = cport.port
+        assert port.interval_variability is not None
+        self.clocks_per_fmu[self.fmu_index[cport.fmu.name]].append(
+            Clock(port.vr, vr, port.interval_variability, port.interval_decimal or "-1", port.shift_decimal or "-1"))
 
     def write_txt(self, txt_file: IO) -> None:
         """Write the clock scheduling table to the `container.txt` file.
@@ -268,14 +286,15 @@ class ClockList:
         Args:
             txt_file (IO): Writable text file handle.
         """
-        print("# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> [<FMU_VR> <VR>]", file=txt_file)
+        print("# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> <VARIABILITY> <INTERVAL> <SHIFT> [...]", file=txt_file)
         nb_total_clocks = 0
         for clocks in self.clocks_per_fmu.values():
             nb_total_clocks += len(clocks)
 
         print(f"{len(self.clocks_per_fmu)} {nb_total_clocks}", file=txt_file)
         for index, clocks in self.clocks_per_fmu.items():
-            clocks_str = " ".join([f"{clock.fmu_vr} {clock.vr}" for clock in clocks])
+            clocks_str = " ".join([f"{clock.fmu_vr} {clock.vr} {clock.variability} {clock.interval} {clock.shift}"
+                                   for clock in clocks])
             print(f"{index} {len(clocks)} {clocks_str}", file=txt_file)
 
 

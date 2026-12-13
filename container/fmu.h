@@ -101,15 +101,15 @@ typedef struct {
                           F M U _ S T A R T _ xxx _ T
 ----------------------------------------------------------------------------*/
 
-#define DECLARE_START_TYPE(variable, fmi_type, c_type)  \
-typedef struct {                                        \
-    unsigned long               nb;                     \
-    struct {                                            \
-        fmu_vr_t                vr;                     \
+#define DECLARE_START_TYPE(variable, fmi_type, c_type)                     \
+typedef struct {                                                           \
+    unsigned long               nb;                                        \
+    struct {                                                               \
+        fmu_vr_t                vr;                                        \
         unsigned int            dimension;  /* number of values (array) */ \
-        int                     reset;                  \
-        c_type                  *value;                 \
-    } *start_values;                                    \
+        int                     reset;                                     \
+        c_type                  *value;                                    \
+    } *start_values;                                                       \
 } fmu_start_ ## variable ## _t;
 
 FOR_ALL_NUMERIC_TYPES(DECLARE_START_TYPE)
@@ -188,11 +188,23 @@ typedef struct {
                             F M U _ B I N A R Y _ T
 ----------------------------------------------------------------------------*/
 
+/* A binary and a string keep their capacity (max_size): a new value that fits is copied without allocation (see
+   fmu_binary_copy, fmu_string_copy). */
 typedef struct {
     uint8_t     *data;
     size_t      size;
     size_t      max_size;
-} fmu_binary_t; 
+} fmu_binary_t;
+
+
+/*----------------------------------------------------------------------------
+                            F M U _ S T R I N G _ T
+----------------------------------------------------------------------------*/
+
+typedef struct {
+    char        *data;      /* never NULL once set */
+    size_t      max_size;
+} fmu_string_t;
 
 
 /*----------------------------------------------------------------------------
@@ -401,16 +413,23 @@ typedef struct {
     fmu_version_t               fmi_version;
     void                        *component; /* fmi2Component or fmi3Instance */
 
+	/* Called with fmu->component only (except fmi*Instantiate, which sets it): in the debug mode, the wrappers of the
+	   FMI call trace find the FMU from this instance (trace.c), and fail on any other one. */
 	fmu_interface_t				fmi_functions;
-
-	thread_t			    	thread;
 
 	fmu_io_t					fmu_io;
 	
-	fmu_status_t		        status;
+	fmu_status_t		        status;     /* of the last fmuDoStep (multi-thread mode) */
+	profile_t					warmup;		/* fmuDoStep during the warm-up of the multi-thread mode */
 
     bool                        support_event;
-    bool                        need_event_udpate;
+    bool                        need_event_update;
+
+    /* FMI-3 FMU with structural parameters set by the container (<has_configuration_mode> of container.txt):
+       they are set in Configuration Mode only, once after each instantiation or reset. */
+    bool                        has_configuration_mode;
+    bool                        in_configuration_mode;
+    bool                        configured;
 
     /* Next event time announced by the last UpdateDiscreteStates. */
     bool                        have_next_event_time;
@@ -443,20 +462,35 @@ typedef struct {
 extern fmu_status_t fmu_set_inputs(const fmu_t *fmu);
 extern fmu_status_t fmu_set_continuous_inputs(const fmu_t *fmu);
 extern fmu_status_t fmu_set_clocks(const fmu_t* fmu);
+extern bool fmu_clock_has_inputs(const fmu_t* fmu, unsigned long clock_vr);
+extern fmu_status_t fmu_set_clocks_before_outputs(const fmu_t* fmu);
+extern fmu_status_t fmu_set_clocks_after_outputs(const fmu_t* fmu);
 extern fmu_status_t fmu_set_clocked_inputs(const fmu_t* fmu);
 extern fmu_status_t fmu_get_outputs(const fmu_t* fmu);
 extern fmu_status_t fmu_get_continuous_outputs(const fmu_t* fmu);
 extern fmu_status_t fmu_get_clocked_outputs(const fmu_t* fmu);
+/* Copies a value in a string or a binary, reallocated only when it does not fit. 0, or -1 on an allocation failure. */
+extern int fmu_string_copy(fmu_string_t *string, const char *value);
+extern int fmu_binary_copy(fmu_binary_t *binary, const uint8_t *data, size_t size);
+extern fmu_status_t fmuEnterConfigurationMode(fmu_t *fmu);
+extern fmu_status_t fmuExitConfigurationMode(fmu_t *fmu);
+
+/* fmu_start_reset_<variable>(fmu, vr): <RESET> of the start value of vr in container.txt (2: structural parameter,
+   set in Configuration Mode; 1: set again in Initialization Mode; 0), -1 if vr has no start value. */
+#define DECLARE_START_RESET(variable, fmi_type, c_type) \
+extern int fmu_start_reset_ ## variable(const fmu_t *fmu, fmu_vr_t vr);
+FOR_ALL_NUMERIC_TYPES(DECLARE_START_RESET)
+DECLARE_START_RESET(strings, String, const char *)
+#undef DECLARE_START_RESET
 extern fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate);
 extern int fmu_load_from_directory(struct container_s *container, int i,
                                    const char *directory, const char *name,
                                    const char *identifier, const char *guid,
                                    fmu_version_t fmi_version, int support_event,
                                    fmu_kind_t kind);
-extern int fmu_launch_thread(fmu_t *fmu);
 extern void fmu_unload(fmu_t *fmu);
 
-/* Thin FMI-2/3 dispatchers for the Model Exchange primitives (used by
+/* Thin FMI-2/FMI-3 dispatchers for the Model Exchange primitives (used by
    the collective Euler solver in solver.c). They are stateless: state buffers
    are passed in by the solver. */
 extern fmu_status_t fmuSetTime(fmu_t *fmu, double t);
@@ -539,12 +573,14 @@ extern fmu_status_t fmuInstantiateModelExchange(fmu_t *fmu, fmi2String instanceN
 extern void fmuFreeInstance(const fmu_t *fmu);
 extern fmu_status_t fmuTerminate(const fmu_t *fmu);
 extern fmu_status_t fmuReset(const fmu_t *fmu);
+extern fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on);
 extern fmu_status_t fmuGetBooleanStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Boolean* value);
 extern fmu_status_t fmuGetRealStatus(const fmu_t *fmu, const fmi2StatusKind s, fmi2Real* value);
 extern fmu_status_t fmuEnterEventMode(const fmu_t *fmu);
 extern fmu_status_t fmuEnterStepMode(const fmu_t *fmu);
 extern fmu_status_t fmuGetIntervalDecimal(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, 
                                           double *interval, int *qualifier);
+extern fmu_status_t fmuGetShiftDecimal(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, double *shift);
 
 #	ifdef __cplusplus
 }

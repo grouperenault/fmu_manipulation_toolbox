@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
 #include "container.h"
 #include "test.h"
 
@@ -24,6 +25,9 @@ typedef struct {
 
 static const malformed_case_t cases[] = {
     { "control: valid input added",         52,  "0",          "1\n0 1 3",             1, 1 },
+    { "ME solver: RK4",                     3,   "0 0 0 50 0", "0 0 0 50 1",           1, 1 },
+    { "ME solver: unknown",                 3,   "0 0 0 50 0", "0 0 0 50 2",           0, 1 },
+    { "ME solver: missing",                 3,   "0 0 0 50 0", "0 0 0 50",             0, 1 },
     { "port out of range",                  18,  "0 1 1 -1 0", "5 1 1 -1 0",           0, 1 },
     { "local variable out of range",        18,  "0 1 1 -1 0", "0 1 1 -1 1",           0, 1 },
     { "FMU index out of range",             19,  "1 1 1 0 2",  "1 1 1 1 2",            0, 1 },
@@ -35,7 +39,9 @@ static const malformed_case_t cases[] = {
     { "start values: too many",             111, "2 1 0 2.5",  "2 2 0 2.5 3.5",        0, 1 },
     { "conversion out of range",            195, "0",          "1\n0 0 F32_F64",       0, 1 },
     { "conversion unknown",                 195, "0",          "1\n0 0 F64_XYZ",       0, 1 },
-    { "clocks: FMU index out of range",     199, "0 0",        "1 1\n3 1 0 0",         0, 1 },
+    { "clocks: FMU index out of range",     199, "0 0",        "1 1\n3 1 0 0 countdown -1 -1", 0, 1 },
+    { "clocks: no variability",             199, "0 0",        "1 1\n0 1 0 0",         0, 1 },
+    { "clocks: unknown variability",        199, "0 0",        "1 1\n0 1 0 0 triggered -1 -1", 0, 1 },
     { "string start values: one missing",   135, "0 0",        "2 2\n0 1 0\nhello",     0, 1 },
     { "string start values: array",         135, "0 0",        "1 2\n0 2 0\na\nb",      1, 1 },
     { "file truncated",                     100, NULL,         NULL,                   0, 1 },
@@ -98,7 +104,7 @@ static int configure_malformed(void) {
     container_t *container = container_new("malformed", "{uuid}", 2);
     if (!container)
         return -100;
-    const int status = container_configure(container, "file://" MALFORMED_DIR);
+    const int status = config_container(container, "file://" MALFORMED_DIR);
     container_free(container);
     return status;
 }
@@ -140,7 +146,7 @@ int test_malformed_datalog_txt(void) {
 
     container_t *container = container_new("malformed", "{uuid}", 2);
     TEST_ASSERT(container != NULL);
-    const int status = container_configure(container, "file://" MALFORMED_DIR);
+    const int status = config_container(container, "file://" MALFORMED_DIR);
     const int has_datalog = container->datalog != NULL;
     container_free(container);
     remove(MALFORMED_DIR "/datalog.txt");
@@ -159,7 +165,7 @@ static int setup_with_start_value(const char *original, const char *line, fmu_st
     TEST_ASSERT_EQUAL_INT(0, write_case(original, &c));
     container_t *container = container_new("start", "{uuid}", 2);
     TEST_ASSERT(container != NULL);
-    TEST_ASSERT_EQUAL_INT(0, container_configure(container, "file://" MALFORMED_DIR));
+    TEST_ASSERT_EQUAL_INT(0, config_container(container, "file://" MALFORMED_DIR));
     *status = container_setup_experiment(container, false, 0.0, 0.0, false, 0.0);
     container_free(container);
 
@@ -194,7 +200,7 @@ int test_start_value_array(void) {
 
     container_t *container = container_new("array", "{uuid}", 2);
     TEST_ASSERT(container != NULL);
-    TEST_ASSERT_EQUAL_INT(0, container_configure(container, "file://" MALFORMED_DIR));
+    TEST_ASSERT_EQUAL_INT(0, config_container(container, "file://" MALFORMED_DIR));
     const fmu_start_reals64_t *start = &container->fmu[0].fmu_io.start_reals64;
     const int nb = (int)start->nb;
     const unsigned int dimension = nb ? start->start_values[0].dimension : 0;

@@ -66,7 +66,8 @@ def mcp_server(qapp, data_dir):
     """An MCP server bound to a live Container Builder window."""
     from fmu_manipulation_toolbox.gui.fmucontainer.__main__ import MainWindow
     from fmu_manipulation_toolbox.gui.fmucontainer.mcp_bridge import (
-        MainThreadInvoker, QtAssemblyBridge,
+        MainThreadInvoker,
+        QtAssemblyBridge,
     )
 
     window = MainWindow()
@@ -121,14 +122,15 @@ def test_build_a_container_through_mcp(mcp_server, data_dir, tmp_path):
             assert ports.kinds == ["CoSimulation"]
             assert [port.name for port in ports.ports] == ["velocity"]
 
-            await client.call_tool("add_link", {"from_fmu": "bb_velocity.fmu",
+            await client.call_tool("add_links", {"links": [{"from_fmu": "bb_velocity.fmu",
                                                 "from_port": "velocity",
                                                 "to_fmu": "bb_position.fmu",
-                                                "to_port": "velocity"})
-            await client.call_tool("set_container_options", {"options": {"step_size": 0.01}})
+                                                "to_port": "velocity"}]})
+            await client.call_tool("set_container_options", {"options": {"step_size": 0.01, "me_solver": "rk4"}})
 
             assembly = (await client.call_tool("get_assembly_json", {})).data
             assert assembly["step_size"] == 0.01
+            assert assembly["me_solver"] == "rk4"
             # NOTE: the assembly description references FMUs by *path*, while
             # the tools designate them by *name*. Compare on base names.
             assert sorted(Path(fmu).name for fmu in assembly["fmu"]) == [
@@ -145,7 +147,9 @@ def test_build_a_container_through_mcp(mcp_server, data_dir, tmp_path):
     # with a 0-byte modelDescription.xml.
     with zipfile.ZipFile(destination) as archive:
         descriptor = archive.read("modelDescription.xml").decode("utf-8", "replace")
+        flags = archive.read("resources/container.txt").decode("utf-8").splitlines()[2]
     assert 'fmiVersion="2.0"' in descriptor
+    assert flags.split()[-1] == "1"     # me_solver = rk4
 
 
 def test_inspecting_a_file_reads_the_real_descriptor(mcp_server, data_dir):
@@ -176,13 +180,13 @@ def test_unknown_port_is_rejected_by_the_live_bridge(mcp_server, data_dir):
     async def scenario():
         async with fastmcp.Client(server) as client:
             await client.call_tool("add_fmu", {"path": str(source / "bb_position.fmu")})
-            await client.call_tool("add_link", {"from_fmu": "bb_position.fmu",
-                                                "from_port": "does_not_exist",
-                                                "to_fmu": "bb_position.fmu",
-                                                "to_port": "velocity"})
+            return (await client.call_tool("add_links", {"links": [{"from_fmu": "bb_position.fmu",
+                                                                    "from_port": "does_not_exist",
+                                                                    "to_fmu": "bb_position.fmu",
+                                                                    "to_port": "velocity"}]})).data
 
-    with pytest.raises(Exception, match="is not an output"):
-        _drive(scenario)
+    (failed,) = _drive(scenario)["failed"]
+    assert "is not an output" in failed["reason"]
 
 
 def test_assembly_stays_empty_without_any_fmu(mcp_server):
@@ -205,10 +209,10 @@ def test_unlinking_cleans_the_scene(mcp_server, data_dir):
         async with fastmcp.Client(server) as client:
             await client.call_tool("add_fmu", {"path": str(source / "bb_position.fmu")})
             await client.call_tool("add_fmu", {"path": str(source / "bb_velocity.fmu")})
-            await client.call_tool("add_link", {"from_fmu": "bb_velocity.fmu",
+            await client.call_tool("add_links", {"links": [{"from_fmu": "bb_velocity.fmu",
                                                 "from_port": "velocity",
                                                 "to_fmu": "bb_position.fmu",
-                                                "to_port": "velocity"})
+                                                "to_port": "velocity"}]})
             time.sleep(0.01)
             wired = len(window._graph.scene.wires())
             await client.call_tool("remove_link", {"from_fmu": "bb_velocity.fmu",
@@ -322,6 +326,27 @@ def test_adding_a_file_again_adds_an_instance(mcp_server, data_dir):
                                 ["bb_position-1.fmu", "bb_position.fmu"], "bb_position-1.fmu")
 
 
+@pytest.mark.needs_container
+def test_added_fmus_do_not_pile_up(mcp_server, data_dir):
+    """Each `add_fmu` places its node right of the right-most one, at the top of the nodes: none overlaps."""
+    server, window = mcp_server
+    source = data_dir / "containers" / "bouncing_ball"
+
+    async def scenario():
+        async with fastmcp.Client(server) as client:
+            for name in ("bb_position.fmu", "bb_velocity.fmu", "bb_position.fmu"):
+                await client.call_tool("add_fmu", {"path": str(source / name)})
+
+    _drive(scenario)
+    nodes = sorted(window._graph.scene.fmu_nodes(), key=lambda node: node.x())
+    assert len(nodes) == 3
+    assert (nodes[0].x(), nodes[0].y()) == (0, 0)
+    assert {node.y() for node in nodes} == {0}
+    for left, right in zip(nodes, nodes[1:]):
+        extent = left.mapRectToScene(left.boundingRect() | left.childrenBoundingRect())
+        assert right.x() > extent.right()
+
+
 def _free_port():
     import socket
 
@@ -366,6 +391,28 @@ def test_the_server_is_announced_only_once_it_listens(qapp):
     try:
         assert events == [("ready", ())]
         socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    finally:
+        thread.stop()
+        assert thread.wait(5000)
+
+
+def test_the_server_starts_without_a_console(qapp, monkeypatch):
+    """A GUI started without a console (Windows `gui-scripts`, pythonw) has no
+    sys.stdout/sys.stderr: the default logging configuration of uvicorn failed
+    with "Unable to configure formatter 'default'"."""
+    import sys
+
+    async def app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            while (await receive())["type"] != "lifespan.shutdown":
+                await send({"type": "lifespan.startup.complete"})
+            await send({"type": "lifespan.shutdown.complete"})
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    thread, events = _run_server_thread(app, _free_port())
+    try:
+        assert events == [("ready", ())]
     finally:
         thread.stop()
         assert thread.wait(5000)
@@ -433,9 +480,66 @@ def test_the_server_logs_only_in_its_window(qapp, data_dir):
         QApplication.processEvents()
 
         first_history = history(first)
-        assert any(text.startswith("[AI] Added FMU 'bb_position") for text in first_history)
-        assert any("bb_position.fmu" in text and not text.startswith("[AI]") for text in first_history)
+        assert any(text.startswith("AI Assistant: FMU 'bb_position") for text in first_history)
+        assert any("bb_position.fmu" in text and not text.startswith("AI Assistant:") for text in first_history)
         assert history(second) == second_before
     finally:
         _close_container_window(first)
         _close_container_window(second)
+
+
+def test_import_assembly_replaces_the_canvas_and_save_assembly_writes_ssp(mcp_server, data_dir, tmp_path):
+    """The assembly files on the live canvas: an SSP file imported, edited and written back as SSP."""
+    import shutil
+    import zipfile
+
+    server, window = mcp_server
+    source = tmp_path / "bouncing.ssp"
+    shutil.copy(data_dir / "containers" / "ssp" / "bouncing.ssp", source)
+    destination = tmp_path / "written.ssp"
+
+    async def scenario():
+        async with fastmcp.Client(server) as client:
+            await client.call_tool("add_fmu",
+                                   {"path": str(data_dir / "containers" / "bouncing_ball" / "bb_position.fmu")})
+            with pytest.raises(Exception, match="replace=True"):
+                await client.call_tool("import_assembly", {"path": str(source)})
+
+            imported = (await client.call_tool("import_assembly", {"path": str(source), "replace": True})).data
+            listed = (await client.call_tool("list_fmus", {})).data
+            await client.call_tool("save_assembly", {"path": str(destination)})
+            return imported, listed
+
+    imported, listed = _drive(scenario)
+
+    assert imported["file"] == "bouncing.ssp"
+    assert sorted(listed) == sorted(imported["fmus"])
+    assert window._dirty is False  # saved
+    with zipfile.ZipFile(destination) as archive:
+        assert "SystemStructure.ssd" in archive.namelist()
+
+
+def test_a_failure_of_the_server_is_logged_once(qapp, monkeypatch, caplog):
+    """The window reports the failure of the server (CRITICAL: the AI Assistant is not enabled); the controller does
+    not log it a second time (docs/developer/logging.md)."""
+    import logging
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from fmu_manipulation_toolbox.gui.fmucontainer.__main__ import MainWindow
+    from fmu_manipulation_toolbox.gui.fmucontainer.mcp_bridge import McpServerController
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    window = MainWindow()
+    try:
+        controller = McpServerController(window)
+        controller.error.connect(window._ai_assistant_error)
+        with caplog.at_level(logging.DEBUG, logger="fmu_manipulation_toolbox"):
+            controller._on_thread_failed("Port 8000 already in use.")
+        records = [(record.levelname, record.getMessage()) for record in caplog.records
+                   if record.levelno >= logging.WARNING]
+        assert records == [("CRITICAL", "Port 8000 already in use.")]
+    finally:
+        window._dirty = False
+        window.close()
+        window.deleteLater()

@@ -4,6 +4,7 @@ Make the screenshots of the graphical interfaces shown in the user documentation
     python tools/screenshots.py            # every screenshot
     python tools/screenshots.py --list     # their names
     python tools/screenshots.py NAME ...   # some of them
+    python tools/screenshots.py --launcher-version 2.1 launcher   # the launcher of a release, before its tag
 
 The windows are rendered without being shown on screen (`WA_DontShowOnScreen`), with the native style of the
 platform: the screenshots of the documentation are made on macOS, at the resolution of the screen (2x on a Retina
@@ -23,11 +24,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import Qt, QPoint, QRect, QItemSelectionModel    # noqa: E402
-from PySide6.QtGui import QPainter, QPixmap, QContextMenuEvent, QFontMetrics  # noqa: E402
-from PySide6.QtWidgets import QWidget, QMenu, QLineEdit, QPushButton  # noqa: E402
+from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QFontMetrics, QPainter, QPixmap  # noqa: E402
+from PySide6.QtWidgets import QLineEdit, QMenu, QPushButton, QWidget  # noqa: E402
 
-from fmu_manipulation_toolbox.gui.helper import Application           # noqa: E402
+from fmu_manipulation_toolbox.gui.helper import Application  # noqa: E402
 
 DOCS = ROOT / "docs"
 DATA = ROOT / "tests" / "data"
@@ -42,6 +43,10 @@ WINDOWS: list[QWidget] = []
 
 #: name -> (image path relative to `docs/`, function making the image)
 SHOTS: dict[str, tuple[str, Callable[[], QPixmap]]] = {}
+
+#: Version shown by the launcher instead of the one of the package (`--launcher-version`): the screenshot of a release
+#: is committed before its tag, when the package still has a development version.
+LAUNCHER_VERSION: str | None = None
 
 
 def shot(name: str, path: str):
@@ -155,8 +160,10 @@ def rect_in(widget: QWidget, window: QWidget) -> QRect:
 
 @shot("launcher", "gui-launcher.png")
 def launcher():
-    from fmu_manipulation_toolbox.gui.__main__ import LauncherWindow
-    return offscreen(LauncherWindow).grab()
+    from fmu_manipulation_toolbox.gui import __main__ as launcher_module
+    if LAUNCHER_VERSION is not None:
+        launcher_module.version = LAUNCHER_VERSION
+    return offscreen(launcher_module.LauncherWindow).grab()
 
 
 def fmutool_window():
@@ -203,8 +210,9 @@ def fmutool_check():
 
 @shot("fmutool-compile", "user-guide/fmutool/fmutool-compile.png")
 def fmutool_compile():
-    """`Compile sources` on the FMI 3.0 Reference FMU `BouncingBall` copied without its binaries."""
+    """`Compile sources` on the FMI-3 Reference FMU `BouncingBall` copied without its binaries."""
     import zipfile
+
     from fmu_manipulation_toolbox.gui.fmutool.__main__ import MainWindow
     source = DATA / "compile" / "3.0" / "BouncingBall.fmu"
     target = WORK / "BouncingBall.fmu"
@@ -229,6 +237,7 @@ def fmutool_compile():
 def fmutool_compile_options():
     """The dialog of `Compile sources` after a failure: `model.c` of `BouncingBall` needs `FOO`."""
     import zipfile
+
     from fmu_manipulation_toolbox.gui.fmutool import __main__ as fmutool_gui
     source = DATA / "compile" / "3.0" / "BouncingBall.fmu"
     target = WORK / "BouncingBall.fmu"
@@ -476,8 +485,14 @@ def canvas_menu():
     settle()
     point = view.mapFromScene(position.sceneBoundingRect().center())
     from fmu_manipulation_toolbox.gui.fmucontainer.graph import view as view_module
-    with CapturedMenu(view_module) as captured:
-        view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, view.mapToGlobal(point)))
+    # "Simulate (with FMPy)" is shown whether FMPy is installed or not: the image does not depend on the machine.
+    fmpy_available = view_module.FMPY_AVAILABLE
+    view_module.FMPY_AVAILABLE = True
+    try:
+        with CapturedMenu(view_module) as captured:
+            view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, view.mapToGlobal(point)))
+    finally:
+        view_module.FMPY_AVAILABLE = fmpy_available
     menu = rendered_menu(captured.menu)
     at = view.viewport().mapTo(window, point)
     discard(window)
@@ -519,6 +534,36 @@ def waypoints():
     settle()
     discard(window)
     return cropped(window.grab(), rect_in(view, window))
+
+
+@shot("architecture-wire", "user-guide/fmucontainer/fmucontainer-architecture-wire.png")
+def architecture_wire():
+    import zipfile
+    # `bouncing.ssp` with its links replaced by an architecture wire (as `test_fmucontainer_architecture_wires.py`).
+    wire = ('<ssd:Connection startElement="bb_velocity" startConnector="aw.bb_position" endElement="bb_position" '
+            'endConnector="aw.bb_velocity" description="The **velocity** computed by `bb_velocity` drives the '
+            'position.">'
+            '<ssd:Annotations><ssc:Annotation type="fmu_manipulation_toolbox.architecture-wire">'
+            '<aw:Wire xmlns:aw="urn:fmu_manipulation_toolbox:architecture-wire:1" formatVersion="1" '
+            'orientation="directed"/></ssc:Annotation></ssd:Annotations></ssd:Connection>')
+    work = copy_data("containers/ssp/bouncing.ssp")
+    path = work / "containers/ssp/arch.ssp"
+    with zipfile.ZipFile(work / "containers/ssp/bouncing.ssp") as source, zipfile.ZipFile(path, "w") as target:
+        for name in source.namelist():
+            content = source.read(name)
+            if name == "SystemStructure.ssd":
+                ssd = content.decode("utf-8")
+                start, end = ssd.index("<ssd:Connections>"), ssd.index("</ssd:Connections>")
+                content = (ssd[:start] + "<ssd:Connections>" + wire + ssd[end:]).encode("utf-8")
+            target.writestr(name, content)
+    window = container_window()
+    window.import_assembly_file(str(path))
+    settle()
+    select(window, window._graph.scene.wires()[0])
+    window._graph.view.fit_all()
+    settle()
+    discard(window)
+    return window.grab()
 
 
 # ── Link Assistant ──────────────────────────────────────────────────────
@@ -598,7 +643,11 @@ def main():
     parser = argparse.ArgumentParser(description="Make the screenshots of the user documentation.")
     parser.add_argument("names", nargs="*", help="screenshots to make (default: all)")
     parser.add_argument("--list", action="store_true", help="list the screenshots and exit")
+    parser.add_argument("--launcher-version", metavar="VERSION",
+                        help="version shown by the launcher (gui-launcher.png), e.g. 2.1 for a release")
     args = parser.parse_args()
+    global LAUNCHER_VERSION
+    LAUNCHER_VERSION = args.launcher_version
     if args.list:
         for name, (path, _) in SHOTS.items():
             print(f"{name:24} docs/{path}")

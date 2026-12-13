@@ -93,19 +93,43 @@ class Help:
         '-only-locals': "apply operation only on ports with  causality = 'local'. This "
                          "option is available from version 1.9.",
 
+        '-only-type': "apply operation only on ports of this type, e.g. 'Real' or 'Float64'. On a FMI-3 FMU, a "
+                      "FMI-2 type selects its family: 'Real' for Float32 and Float64, 'Integer' for every "
+                      "integer type. Can be repeated, and combined with -only-* options: a port must match each "
+                      "of them. This option is available from version 2.1.",
+
+        '-only-variability': "apply operation only on ports of this variability: constant, fixed, tunable, "
+                             "discrete or continuous (the default of the FMI standard when not declared). Can be "
+                             "repeated, and combined with -only-* options. This option is available from "
+                             "version 2.1.",
+
         '-summary': "display useful information regarding the FMU.",
 
         '-check': "performs some check of FMU and display Errors or Warnings. This is useful to avoid later "
                   "issues when using the FMU.",
 
+        '-ref-rtol': "with -check: relative tolerance of the comparison of the experiments of FMI-LS-REF with their "
+                     "references (default: 1e-3). This option is available from version 2.1.",
+
+        '-ref-atol': "with -check: absolute tolerance of the comparison of the experiments of FMI-LS-REF with their "
+                     "references (default: 1e-6). This option is available from version 2.1.",
+
+        '-ref-timeout': "with -check: time limit of the simulation of each experiment of FMI-LS-REF, in seconds "
+                        "(default: 60). This option is available from version 2.1.",
+
+        '-debug': "log the details of the operations, e.g. the command lines of -compile-sources. This option is "
+                  "available from version 2.1.",
+
         # GUI message
         "gui-apply-only": "Apply operation only on ports with specified causality. If selected, at least one causality "
         "should be selected.",
-        
+
         # Container message
         "-step_size": "Simulation step size for the container. This value (in seconds) determines the time increment\n"
                       "used during simulation.",
         "-mt": "Enable multi-threading for this container. Allows parallel execution if supported.",
+        "-mt_threshold": "Multi-threading: an FMU whose mean step takes at least this duration (in seconds,\n"
+                         "measured over the first 20 steps) gets a thread; the others run on the main thread.",
         "-profiling": "Enable profiling to collect performance metrics during simulation.\n"
                       "The container will expose as local variables (named 'container.rt_ratio_*') these metrics.",
         "-sequential": "Force sequential execution of FMUs in this container, disabling parallelism.\n"
@@ -117,6 +141,9 @@ class Help:
         "-auto_local": "Automatically expose all local ports of contained FMUs at the container level.",
         "-ts_multiplier": "Enable time step multiplier for this container.\n"
                           "The multiplier can be set with input variable name 'container.ts_multiplier'",
+        "-me_solver": "Fixed-step solver of the Model-Exchange FMUs of this container: euler (one evaluation per\n"
+                      "step) or rk4 (four evaluations, a larger step for the same accuracy). Start value of the\n"
+                      "parameter 'container.solver', read at initialization. Ignored without Model-Exchange FMU.",
         "-reset_ports": "Add a reset input to each FMU of this container.\n"
                         "Wire it from the 'configuration' node ('<fmu>.reset' ports): when it is true, the container "
                         "resets the FMU and initializes it again at the current time.",

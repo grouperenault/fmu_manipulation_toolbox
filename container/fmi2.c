@@ -3,11 +3,14 @@
 
 #include "fmi2Functions.h"
 
+#include "cache.h"
+#include "config.h"
 #include "container.h"
+#include "datalog.h"
 #include "logger.h"
 
 /*
- * FMI-2.0 implementation
+ * FMI-2 implementation
  */
 
 /*----------------------------------------------------------------------------
@@ -15,14 +18,16 @@
 ----------------------------------------------------------------------------*/
 
 /* unimplemented fmi2 functions */
-#define __NOT_IMPLEMENTED__                                                                                 \
-    logger_message(&((container_t *)c)->logger, LOGGER_LEVEL_ERROR, "Function '%s' is not implemented", __func__);  \
+#define __NOT_IMPLEMENTED__                                                 \
+    logger_message(&((container_t *)c)->logger, LOGGER_LEVEL_ERROR,         \
+                   "Function '%s' is not implemented", __func__);           \
     return fmi2Error;
 
-#define ASSERT_CONTAINER_STATE(_container, _state)                                  \
-    if (_container->state != _state) {                                              \
-    	logger_message(&(_container)->logger, LOGGER_LEVEL_ERROR, "Must be in state %s to call %s", #_state, __func__); \
-        return fmi2Error;                                                           \
+#define ASSERT_CONTAINER_STATE(_container, _state)                           \
+    if (_container->state != _state) {                                       \
+    	logger_message(&(_container)->logger, LOGGER_LEVEL_ERROR,            \
+                       "Must be in state %s to call %s", #_state, __func__); \
+        return fmi2Error;                                                    \
     }
 
 /*----------------------------------------------------------------------------
@@ -49,7 +54,8 @@ fmi2Status  fmi2SetDebugLogging(fmi2Component c,
     (void)nCategories; /* unused parameter */
     (void)categories; /* unused parameter */
 
-    container->logger.debug = loggingOn;
+    if (!container_set_debug_logging(container, loggingOn != fmi2False))
+        return fmi2Warning;
 
     return fmi2OK;
 }
@@ -89,10 +95,10 @@ fmi2Component fmi2Instantiate(fmi2String instanceName,
         return NULL;
     }
 
-    LOGGER_DEBUG("Container model loading...");
+    LOGGER_DEBUG("Loading the container model.");
 
-    if (container_configure(container, fmuResourceLocation)) {
-        LOGGER_ERROR("Cannot read container configuration.");
+    if (config_container(container, fmuResourceLocation)) {
+        LOGGER_ERROR("Cannot read the configuration of the container.");
         container_free(container);
         return NULL;
     }
@@ -107,10 +113,10 @@ fmi2Component fmi2Instantiate(fmi2String instanceName,
 void fmi2FreeInstance(fmi2Component c) {
     container_t* container = (container_t*)c;
     if (!container)
-        return;     /* FMI-2.0: the call is ignored */
+        return;     /* FMI-2: the call is ignored */
     const logger_t *logger = &container->logger;
 
-    LOGGER_DEBUG("Container instance '%s' release", container->instance_name);
+    LOGGER_DEBUG("Releasing the container instance '%s'.", container->instance_name);
     container_free(container);
 
     return;
@@ -187,29 +193,32 @@ fmi2Status fmi2Reset(fmi2Component c) {
 
 
 /* Getting and setting variable values */
-#define FMI_GETTER(type, fmi_type, function_name)                                                                       \
+/* local: how a local variable gives its value (empty for the numbers, .data for the strings) */
+#define FMI_GETTER(type, fmi_type, function_name, local)                                                                \
 fmi2Status fmi2Get ## fmi_type (fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2 ## fmi_type value[]) { \
     container_t* container = (container_t*)c;                                                                           \
     const logger_t *logger = &container->logger;                                                                        \
                                                                                                                         \
     for (size_t i = 0; i < nvr; i += 1) {                                                                               \
         const uint32_t local_vr = vr[i] & 0xFFFFFF;                                                                     \
-        const container_port_t *port = &container->port_ ##type [local_vr];                                             \
+        const container_port_t *port = &container-> type .ports [local_vr];                                             \
         const int fmu_id = port->links[0].fmu_id;                                                                       \
         const fmu_vr_t fmu_vr = port->links[0].fmu_vr;                                                                  \
                                                                                                                         \
         if (fmu_id < 0) {                                                                                               \
-            if (fmu_vr >= container->nb_local_ ## type) {                                                               \
-                LOGGER_ERROR("Container: failed to get " #fmi_type " vr=%d. Out of bounds access.", fmu_vr);            \
+            if (fmu_vr >= container-> type .nb_locals) {                                                                \
+                LOGGER_ERROR("Container: cannot get the " #fmi_type " %d: out of bounds.", fmu_vr);                     \
                 return fmi2Error;                                                                                       \
             }                                                                                                           \
-            value[i] = container-> type [fmu_vr];                                                                       \
-        } else {                                                                                                        \
+            value[i] = container-> type .locals [fmu_vr] local;                                                         \
+        } else if (!cache_read_ ## type(container, port, &value[i])) {  /* else: the value set by the importer */       \
+            if (cache_sync_fmu_now(container, (unsigned long)fmu_id, false) != FMU_STATUS_OK)  /* read after write */   \
+                return fmi2Error;                                                                                       \
             const fmu_t *fmu = &container->fmu[fmu_id];                                                                 \
                                                                                                                         \
             fmu_status_t status = function_name (fmu, &fmu_vr, 1, &value[i], 1);                                        \
             if (status != FMU_STATUS_OK) {                                                                              \
-                LOGGER_ERROR("Container: FMU '%s' failed to get " #fmi_type " vr=%d.", fmu->name, fmu_vr);              \
+                LOGGER_ERROR("Container: FMU '%s' failed to get the " #fmi_type " %d.", fmu->name, fmu_vr);             \
                 return fmi2Error;                                                                                       \
             }                                                                                                           \
         }                                                                                                               \
@@ -219,86 +228,63 @@ fmi2Status fmi2Get ## fmi_type (fmi2Component c, const fmi2ValueReference vr[], 
 }
 
 
-FMI_GETTER(reals64,     Real,       fmuGetReal64)
-FMI_GETTER(integers32,  Integer,    fmuGetInteger32)
-FMI_GETTER(booleans,    Boolean,    fmuGetBoolean)
-FMI_GETTER(strings,     String,     fmuGetString)
+FMI_GETTER(reals64,     Real,       fmuGetReal64,         )
+FMI_GETTER(integers32,  Integer,    fmuGetInteger32,      )
+FMI_GETTER(booleans,    Boolean,    fmuGetBoolean,        )
+FMI_GETTER(strings,     String,     fmuGetString,    .data)
 #undef FMI_GETTER
 
-#define FMI_SETTER(type, fmi_type, function_name)                                                                               \
+/* The values set by the importer go to the cache of the port: the embedded FMUs get them when they are synchronized
+   (cache_sync_fmu); the local variables are written now, or after the pending step. */
+#define FMI_SETTER(type, fmi_type)                                                                                              \
 fmi2Status fmi2Set ## fmi_type (fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2 ## fmi_type value[]) {   \
     container_t* container = (container_t*)c;                                                                                   \
     const logger_t *logger = &container->logger;                                                                                \
                                                                                                                                 \
     for (size_t i = 0; i < nvr; i += 1) {                                                                                       \
         const uint32_t local_vr = vr[i] & 0xFFFFFF;                                                                             \
-        container_port_t *port = &container->port_ ##type [local_vr];                                                           \
-        for(unsigned long j = 0; j < port->nb; j += 1) {                                                                        \
-            if (container->step_pending) {      /* a step of the container is pending: applied after it */                      \
-                port->deferred = true;                                                                                          \
-                break;                                                                                                          \
-            }                                                                                                                   \
-            const int fmu_id = port->links[j].fmu_id;                                                                           \
-            const fmu_vr_t fmu_vr = port->links[j].fmu_vr;                                                                      \
-                                                                                                                                \
-            if (fmu_id < 0) {                                                                                                   \
-                if (fmu_vr >= container->nb_local_ ## type) {                                                                   \
-                    LOGGER_ERROR("Container: failed to set " #fmi_type " vr=%d. Out of bounds access.", fmu_vr);                \
-                    return fmi2Error;                                                                                           \
-                }                                                                                                               \
-                container-> type [fmu_vr] = value[i];                                                                           \
-            } else {                                                                                                            \
-                const fmu_t* fmu = &container->fmu[fmu_id];                                                                     \
-                                                                                                                                \
-                fmu_status_t status = function_name (fmu, &fmu_vr, 1, &value[i], 1);                                            \
-                if (status != FMU_STATUS_OK) {                                                                                  \
-                    LOGGER_ERROR("Container: FMU '%s' failed to set " #fmi_type " vr=%d.", fmu->name, fmu_vr);                  \
-                    return fmi2Error;                                                                                           \
-                }                                                                                                               \
-            }                                                                                                                   \
-        }                                                                                                                       \
-        if (container_cache_ ## type(container, port, &value[i], 1) < 0)                                                        \
+        container_port_t *port = &container-> type .ports [local_vr];                                                           \
+        const int write_locals = cache_set_ ## type(container, port, &value[i], 1);                                             \
+        if (write_locals < 0)                                                                                                   \
             return fmi2Error;                                                                                                   \
+        for(unsigned long j = 0; j < port->nb && write_locals > 0; j += 1) {                                                    \
+            const fmu_vr_t fmu_vr = port->links[j].fmu_vr;                                                                      \
+            if ((long)port->links[j].fmu_id >= 0)                                                                               \
+                continue;                                                                                                       \
+            if (fmu_vr >= container-> type .nb_locals) {                                                                        \
+                LOGGER_ERROR("Container: cannot set the " #fmi_type " %d: out of bounds.", fmu_vr);                             \
+                return fmi2Error;                                                                                               \
+            }                                                                                                                   \
+            container-> type .locals [fmu_vr] = value[i];                                                                       \
+        }                                                                                                                       \
     }                                                                                                                           \
                                                                                                                                 \
     return fmi2OK;                                                                                                              \
 }
 
 
-FMI_SETTER(reals64,     Real,       fmuSetReal64)
-FMI_SETTER(integers32,  Integer,    fmuSetInteger32)
-FMI_SETTER(booleans,    Boolean,    fmuSetBoolean)
+FMI_SETTER(reals64,     Real)
+FMI_SETTER(integers32,  Integer)
+FMI_SETTER(booleans,    Boolean)
 
 fmi2Status fmi2SetString(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2String value[]) {
     container_t* container = (container_t*)c;
     const logger_t *logger = &container->logger;
- 
+
     for(size_t i = 0; i < nvr; i += 1) {
         const uint32_t local_vr = vr[i] & 0xFFFFFF;
-        container_port_t* port = &container->port_strings[local_vr];
-        for(unsigned long j = 0; j < port->nb; j += 1) {
-            if (container->step_pending) {      /* a step of the container is pending: applied after it */
-                port->deferred = true;
-                break;
-            }
-            const int fmu_id = port->links[j].fmu_id;
-
-            if (fmu_id < 0) {
-                free(container->strings[local_vr]);
-                container->strings[local_vr] = strdup(value[i]);
-            } else {
-                const fmu_t* fmu = &container->fmu[fmu_id];
-                const fmi2ValueReference fmu_vr = port->links[j].fmu_vr;
-                
-                fmu_status_t status = fmuSetString(fmu, &fmu_vr, 1, &value[i], 1);
-                if (status != FMU_STATUS_OK) {
-                    LOGGER_ERROR("Container: FMU '%s' failed to set string vr=%d.", fmu->name, fmu_vr);
-                    return fmi2Error;
-                }
+        container_port_t* port = &container->strings.ports[local_vr];
+        const int write_locals = cache_set_strings(container, port, &value[i], 1);
+        if (write_locals < 0)
+            return fmi2Error;
+        for(unsigned long j = 0; j < port->nb && write_locals > 0; j += 1) {
+            if ((long)port->links[j].fmu_id >= 0)
+                continue;
+            if (fmu_string_copy(&container->strings.locals[port->links[j].fmu_vr], value[i])) {
+                LOGGER_ERROR("Cannot allocate memory for SetString.");
+                return fmi2Error;
             }
         }
-        if (container_cache_strings(container, port, &value[i], 1) < 0)
-            return fmi2Error;
     }
     return fmi2OK;
 }
@@ -421,8 +407,14 @@ fmi2Status fmi2DoStep(fmi2Component c,
 
     ASSERT_CONTAINER_STATE(container, CONTAINER_STATE_STEP_MODE);
 
-    if (container_do_step(container, currentCommunicationPoint, communicationStepSize) != FMU_STATUS_OK)
+    const fmu_status_t status = container_do_step(container, currentCommunicationPoint, communicationStepSize);
+    datalog_flush(container->datalog);                  /* the rows before an error too */
+    if (status != FMU_STATUS_OK)
         return fmi2Error;
+
+    /* FMI-2: the importer gets fmi2Terminated and fmi2LastSuccessfulTime with fmi2GetBooleanStatus/RealStatus. */
+    if (container->terminate_requested)
+        return fmi2Discard;
 
     return fmi2OK;
 }
@@ -459,6 +451,11 @@ fmi2Status fmi2GetStatus(fmi2Component c, const fmi2StatusKind s, fmi2Status* va
 fmi2Status fmi2GetRealStatus(fmi2Component c, const fmi2StatusKind s, fmi2Real* value) {
     container_t *container = (container_t*)c;
 
+    if ((s == fmi2LastSuccessfulTime) && container->terminate_requested) {
+        *value = container->reals64.locals[0];
+        return fmi2OK;
+    }
+
     if (s == fmi2LastSuccessfulTime) {
         *value = -1.0;
         fmi2Real last_time;
@@ -493,6 +490,11 @@ fmi2Status fmi2GetIntegerStatus(fmi2Component c, const fmi2StatusKind s, fmi2Int
 fmi2Status fmi2GetBooleanStatus(fmi2Component c, const fmi2StatusKind s, fmi2Boolean* value) {
 
     container_t *container = (container_t*)c;
+
+    if ((s == fmi2Terminated) && container->terminate_requested) {
+        *value = fmi2True;
+        return fmi2OK;
+    }
 
     if (s == fmi2Terminated) {
         for(int i = 0; i < container->nb_fmu; i += 1) {

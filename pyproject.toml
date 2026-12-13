@@ -67,7 +67,13 @@ test = [
     "fmpy >= 0.3.20",
     "numpy",
 ]
-all = ["fmu_manipulation_toolbox[gui,mcp,test]"]
+lint = [
+    # Static checks of the sources, configured in [tool.ruff] and [tool.mypy] below (see CONTRIBUTING.md).
+    "ruff >= 0.17",
+    "mypy >= 2.4",
+    "types-colorama",
+]
+all = ["fmu_manipulation_toolbox[gui,lint,mcp,test]"]
 
 [project.urls]
 Homepage = "https://github.com/grouperenault/fmu_manipulation_toolbox/"
@@ -80,6 +86,7 @@ Changelog = "https://github.com/grouperenault/fmu_manipulation_toolbox/blob/main
 fmutool = "fmu_manipulation_toolbox.cli.fmutool:fmutool"
 fmucontainer = "fmu_manipulation_toolbox.cli.fmucontainer:fmucontainer"
 fmutool-mcp = "fmu_manipulation_toolbox.cli.fmutool_mcp:main"
+fmutool-agent = "fmu_manipulation_toolbox.cli.fmutool_agent:main"
 fmusplit = "fmu_manipulation_toolbox.cli.fmusplit:fmusplit"
 datalog2pcap = "fmu_manipulation_toolbox.cli.datalog2pcap:datalog2pcap"
 
@@ -117,6 +124,14 @@ fmu_manipulation_toolbox = [
     "resources/*.png",
     "resources/fmi-2.0/*.xsd",
     "resources/fmi-3.0/*.xsd",
+    # SSP 2.0.1 schema (Modelica Association Project "SSP", BSD 2-Clause): validation of the SSP files read.
+    "resources/ssp-2.0/*.xsd",
+    "resources/ssp-2.0/LICENSE.txt",
+    # FMI-LS-XCP 1.0.0 manifest schema (Modelica Association Project "FMI", BSD 2-Clause): checker of LS-XCP.
+    "resources/fmi-ls-xcp/*.xsd",
+    "resources/fmi-ls-xcp/LICENSE.txt",
+    "resources/fmi-ls-ref/*.xsd",
+    "resources/fmi-ls-ref/LICENSE.txt",
     # FMI headers: used by the native builds (cmake/fmutool.cmake) and to compile the sources of an FMU.
     "resources/fmi/*.h",
 ]
@@ -124,3 +139,34 @@ fmu_manipulation_toolbox = [
 [tool.setuptools_scm]
 # Generated at build time (and by editable installs), read by fmu_manipulation_toolbox/version.py; not tracked by git.
 version_file = "fmu_manipulation_toolbox/_version.py"
+
+[tool.ruff]
+# The line length of the existing code. Lint only: `ruff format` is not applied to the existing code.
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+# The helpers of the test suite (tests/ is on the path of pytest, see tests/pytest.ini).
+known-first-party = ["fmu_manipulation_toolbox", "_helpers", "conftest"]
+
+[tool.ruff.lint.flake8-bugbear]
+# The Qt idiom of the item models: `parent=QModelIndex()`, an invalid index never modified.
+extend-immutable-calls = ["PySide6.QtCore.QModelIndex"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["fmu_manipulation_toolbox"]
+# The GUI and the assistant come in a later phase: neither checked nor followed through the imports of the other
+# modules (their errors would be reported otherwise).
+exclude = ['^fmu_manipulation_toolbox/(gui|assistant)/']
+
+[[tool.mypy.overrides]]
+module = ["fmu_manipulation_toolbox.gui.*", "fmu_manipulation_toolbox.assistant.*"]
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+# fmpy has neither types nor stubs.
+module = ["fmpy", "fmpy.*"]
+ignore_missing_imports = true

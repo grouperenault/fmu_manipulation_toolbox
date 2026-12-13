@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import logging
 import os
 import re
@@ -7,7 +8,6 @@ import tempfile
 import weakref
 import xml.etree.ElementTree as ET
 import zipfile
-import hashlib
 
 from .model_description import ModelDescription, ModelDescriptionError, ModelVariable
 from .terminals import Terminals
@@ -31,8 +31,8 @@ class FMU:
             fmu.repack("module-stripped.fmu")
 
     Attributes:
-        FMI2_TYPES (tuple[str, ...]): FMI 2.0 scalar variable type names.
-        FMI3_TYPES (tuple[str, ...]): FMI 3.0 variable type names.
+        FMI2_TYPES (tuple[str, ...]): FMI-2 scalar variable type names.
+        FMI3_TYPES (tuple[str, ...]): FMI-3 variable type names.
         fmu_filename (str): Path to the original `.fmu` file.
         tmp_directory (str): Path to the temporary extraction directory.
         fmi_version (int | None): Detected FMI version (`2` or `3`), set
@@ -69,13 +69,13 @@ class FMU:
             with zipfile.ZipFile(self.fmu_filename) as zin:
                 zin.extractall(self.tmp_directory)
         except FileNotFoundError:
-            raise FMUError(f"'{self.fmu_filename}' does not exist") from None
+            raise FMUError(f"'{self.fmu_filename}' does not exist.") from None
         except (IsADirectoryError, PermissionError) as error:
-            raise FMUError(f"'{self.fmu_filename}' cannot be read: {error.strerror}") from None
+            raise FMUError(f"'{self.fmu_filename}' cannot be read: {error.strerror}.") from None
         except zipfile.BadZipFile:
-            raise FMUError(f"'{self.fmu_filename}' is not valid: not a ZIP archive") from None
+            raise FMUError(f"'{self.fmu_filename}' is not valid: not a ZIP archive.") from None
         if not os.path.isfile(self.descriptor_filename):
-            raise FMUError(f"'{self.fmu_filename}' is not valid: modelDescription.xml not found")
+            raise FMUError(f"'{self.fmu_filename}' is not valid: modelDescription.xml not found.")
 
     @property
     def model_description(self) -> ModelDescription:
@@ -115,7 +115,7 @@ class FMU:
 
     def _check_open(self):
         if self.closed:
-            raise FMUError(f"'{self.fmu_filename}' is closed")
+            raise FMUError(f"'{self.fmu_filename}' is closed.")
 
     def __enter__(self):
         return self
@@ -140,28 +140,44 @@ class FMU:
         """
         self._check_open()
         with zipfile.ZipFile(filename, "w", zipfile.ZIP_DEFLATED) as zout:
-            for root, dirs, files in os.walk(self.tmp_directory):
+            for root, _dirs, files in os.walk(self.tmp_directory):
                 for file in files:
                     zout.write(os.path.join(root, file),
                                os.path.relpath(os.path.join(root, file), self.tmp_directory))
         # TODO: Add check on output file
 
-    def apply_operation(self, operation, apply_on=None):
+    def apply_operation(self, operation, apply_on=None, *, types=None, variabilities=None):
         """Apply an operation to the FMU's `modelDescription.xml`.
 
         Invokes the operation's callbacks on the descriptor tree (parsed once
         per FMU), and writes back the descriptor unless the operation is
-        `read_only`.
+        `read_only`. The filters combine: a port is processed only if every
+        filter set accepts it.
 
         Args:
             operation (OperationAbstract): The operation to apply.
             apply_on (list[str] | None): If set, only apply the operation
                 to ports with a causality in this list.
+            types (list[str] | None): If set, only apply the operation to ports
+                of these types: the exact type (`Real`, `Float64`, `Int32`...) or,
+                on an FMI-3 FMU, an FMI-2 type for its family (`Real` selects
+                `Float32` and `Float64`, `Integer` every integer type).
+            variabilities (list[str] | None): If set, only apply the operation to
+                ports with a variability in this list. A port without `variability`
+                has the default of the standard.
+
+        Example:
+            ```python
+            with FMU("model.fmu") as fmu:
+                fmu.apply_operation(OperationRemoveRegexp(".*"), ["parameter"], variabilities=["fixed"])
+                fmu.repack("model-tunable.fmu")
+            ```
         """
         self._check_open()
         manipulation = Manipulation(operation, self)
         try:
-            manipulation.manipulate(self.descriptor_filename, apply_on)
+            manipulation.manipulate(self.descriptor_filename, apply_on, types=types,
+                                    variabilities=variabilities)
         except BaseException:
             self._model_description = None  # the tree may be half-modified: parse the file again next time
             raise
@@ -190,7 +206,7 @@ class Manipulation:
     place and writes it back. Everything the operation does not touch is kept
     as is (annotations, aliases, comments, namespaces...).
 
-    When ports are removed, the references to them are updated: FMI 2.0
+    When ports are removed, the references to them are updated: FMI-2
     `<ModelStructure>` indexes and `derivative` attributes are renumbered,
     entries and dependencies of `<ModelStructure>` that refer to removed ports
     are dropped.
@@ -201,7 +217,7 @@ class Manipulation:
     - every variable removed (empty `<ModelVariables>`, forbidden by the XSD);
     - a removed variable still referenced by a kept one (`derivative`,
       `previous`, `clocks`, `<Dimension valueReference>`);
-    - several variables (or FMI 3.0 aliases) with the same name.
+    - several variables (or FMI-3 aliases) with the same name.
 
     Attributes:
         operation (OperationAbstract): The operation being applied.
@@ -209,8 +225,8 @@ class Manipulation:
         model_description (ModelDescription | None): The descriptor tree, once loaded.
         port_translation (list[int | None]): Maps original port indices (0-based)
             to new 1-based indices, or `None` for removed ports.
-        port_names_list (list[str]): Original names of all encountered ports.
-        port_removed_vr (set[str]): Value references of removed ports.
+        port_names_list (list[str | None]): Original names of all encountered ports.
+        port_removed_vr (set[str | None]): Value references of removed ports.
     """
 
     def __init__(self, operation, fmu):
@@ -218,15 +234,17 @@ class Manipulation:
         self.fmu = fmu
         self.model_description: ModelDescription | None = None
         self.apply_on = None
+        self.types = None
+        self.variabilities = None
 
         self.current_port_number: int = 0
         self.port_translation: list[int | None] = []
-        self.port_names_list: list[str] = []
-        self.port_removed_vr: set[str] = set()
+        self.port_names_list: list[str | None] = []
+        self.port_removed_vr: set[str | None] = set()
 
         self.operation.set_fmu(fmu)
 
-    def manipulate(self, descriptor_filename, apply_on=None):
+    def manipulate(self, descriptor_filename, apply_on=None, *, types=None, variabilities=None):
         """Apply the operation and rewrite the descriptor file (unless the operation is `read_only`).
 
         Args:
@@ -234,6 +252,10 @@ class Manipulation:
                 The file is modified in place.
             apply_on (list[str] | None): If set, only process ports with a
                 causality in this list.
+            types (list[str] | None): If set, only process ports of these types
+                (see [ModelVariable.has_type][fmu_manipulation_toolbox.model_description.ModelVariable.has_type]).
+            variabilities (list[str] | None): If set, only process ports with a
+                variability in this list (the default of the standard when not declared).
 
         Raises:
             FMUError: If the descriptor cannot be loaded.
@@ -241,6 +263,8 @@ class Manipulation:
                 descriptor file is then left unchanged.
         """
         self.apply_on = apply_on
+        self.types = types
+        self.variabilities = variabilities
         shared = descriptor_filename == self.fmu.descriptor_filename
         if shared:
             md = self.fmu.model_description
@@ -294,7 +318,7 @@ class Manipulation:
             name = element.get("name")
             vr = element.get("valueReference")
             remove = False
-            if not self.apply_on or element.get("causality", "local") in self.apply_on:
+            if self.in_scope(port):
                 try:
                     remove = bool(self.operation.port_attrs(port))
                 except ManipulationSkipTag:
@@ -311,17 +335,24 @@ class Manipulation:
                 self.port_translation.append(self.current_port_number)
         return removed
 
+    def in_scope(self, port: ModelVariable) -> bool:
+        """Whether the operation applies to this port: every filter set must accept it."""
+        # Read before the operation runs: it may rename the port or change its attributes.
+        return ((not self.apply_on or port.causality in self.apply_on)
+                and (not self.types or port.has_type(self.types))
+                and (not self.variabilities or port.variability in self.variabilities))
+
     # ------------------------------------------------------- Conformity checks
     @staticmethod
-    def all_names(md: ModelDescription) -> list[str]:
-        """Names of variables and FMI 3.0 aliases, which must all be unique."""
+    def all_names(md: ModelDescription) -> list[str | None]:
+        """Names of variables and FMI-3 aliases, which must all be unique."""
         names = [variable.get("name") for variable in md.variables()]
         if md.fmi_version == 3:
             names += [alias.get("name") for alias in md.model_variables.iter("Alias")]
         return names
 
     @classmethod
-    def duplicate_names(cls, md: ModelDescription) -> set[str]:
+    def duplicate_names(cls, md: ModelDescription) -> set[str | None]:
         seen, duplicates = set(), set()
         for name in cls.all_names(md):
             if name in seen:
@@ -337,8 +368,9 @@ class Manipulation:
 
         broken = self.broken_references(md, variables, removed)
         if broken:
+            more = f" (and {len(broken) - 10} more)" if len(broken) > 10 else ""
             raise OperationError("The operation would remove variables that are still referenced: " +
-                                 "; ".join(broken[:10]) + (" ..." if len(broken) > 10 else ""))
+                                 "; ".join(broken[:10]) + more + ".")
 
         removed_ids = {id(element) for element in removed}
         kept_names = [variable.get("name") for variable in variables if id(variable) not in removed_ids]
@@ -353,7 +385,7 @@ class Manipulation:
         if duplicates:
             raise OperationError("The operation would give the same name to several variables: " +
                                  ", ".join(f"'{name}'" for name in duplicates[:10]) +
-                                 (" ..." if len(duplicates) > 10 else ""))
+                                 (f" (and {len(duplicates) - 10} more)" if len(duplicates) > 10 else "") + ".")
 
     @staticmethod
     def broken_references(md: ModelDescription, variables: list[ET.Element],
@@ -387,12 +419,14 @@ class Manipulation:
 
     # -------------------------------------------------------------- References
     def renumber_derivatives(self, md: ModelDescription):
-        """FMI 2.0: `derivative` is the 1-based index of the state variable."""
+        """FMI-2: `derivative` is the 1-based index of the state variable."""
         if md.fmi_version != 2 or self.current_port_number == len(self.port_translation):
             return  # nothing removed
         for variable in md.variables():
             typed = ModelVariable(variable, 2).typed_element
-            derivative = typed.get("derivative") if typed is not None else None
+            if typed is None:
+                continue
+            derivative = typed.get("derivative")
             if derivative and derivative.isdigit() and 0 < int(derivative) <= len(self.port_translation):
                 typed.set("derivative", str(self.port_translation[int(derivative) - 1]))
 
@@ -413,13 +447,13 @@ class Manipulation:
                         skipped.append(unknown)
                 self.remove_children(section, skipped)
                 if not any(child.tag == "Unknown" for child in section):
-                    logger.debug(f"Remove tag <{section.tag}> from modelDescription.xml")
+                    logger.debug(f"Remove tag <{section.tag}> from modelDescription.xml.")
                     structure.remove(section)
         else:
             skipped = []
-            for section, entry in md.model_structure_entries():
+            for section_name, entry in md.model_structure_entries():
                 try:
-                    self.handle_structure(section, entry.attrib)
+                    self.handle_structure(section_name, entry.attrib)
                 except ManipulationSkipTag:
                     skipped.append(entry)
             self.remove_children(structure, skipped)
@@ -432,11 +466,11 @@ class Manipulation:
             parent[:] = [child for child in parent if id(child) not in removed]
 
     def unknown_attrs(self, attrs):
-        """FMI 2.0: renumber an `<Unknown>` entry. Raises `ManipulationSkipTag` if its port is removed."""
+        """FMI-2: renumber an `<Unknown>` entry. Raises `ManipulationSkipTag` if its port is removed."""
         index = int(attrs['index'])
         new_index = self.port_translation[index-1]
         if new_index is None:
-            logger.warning(f"Removed port '{self.port_names_list[index-1]}' is involved in dependencies tree.")
+            logger.warning(f"Removed port '{self.port_names_list[index-1]}' is involved in the dependencies tree.")
             raise ManipulationSkipTag
 
         attrs['index'] = str(new_index)
@@ -447,13 +481,13 @@ class Manipulation:
             self.set_dependencies(attrs, kept)
 
     def handle_structure(self, section, attrs):
-        """FMI 3.0: filter a `<ModelStructure>` entry. Raises `ManipulationSkipTag` if its port is removed."""
+        """FMI-3: filter a `<ModelStructure>` entry. Raises `ManipulationSkipTag` if its port is removed."""
         self.operation.model_structure_attrs(section, attrs)
 
         try:
             vr = attrs['valueReference']
             if vr in self.port_removed_vr:
-                logger.warning(f"Removed port vr={vr} is involved in dependencies tree.")
+                logger.warning(f"Removed port with valueReference {vr} is involved in the dependencies tree.")
                 raise ManipulationSkipTag
         except KeyError:
             return
@@ -468,7 +502,7 @@ class Manipulation:
         """`(dependency, dependencyKind)` pairs; the kind is `None` without `dependenciesKind`."""
         dependencies = attrs['dependencies'].split(' ')
         if 'dependenciesKind' in attrs:
-            return list(zip(dependencies, attrs['dependenciesKind'].split(' ')))
+            return list(zip(dependencies, attrs['dependenciesKind'].split(' '), strict=False))
         return [(dependency, None) for dependency in dependencies]
 
     @staticmethod
@@ -476,8 +510,8 @@ class Manipulation:
         """Write back filtered `dependencies` (and `dependenciesKind`), or drop them if empty."""
         if kept:
             attrs['dependencies'] = " ".join(dependency for dependency, _ in kept)
-            if 'dependenciesKind' in attrs:
-                attrs['dependenciesKind'] = " ".join(kind for _, kind in kept)
+            if 'dependenciesKind' in attrs:     # then every dependency has a kind (dependency_pairs)
+                attrs['dependenciesKind'] = " ".join(kind for _, kind in kept if kind is not None)
         else:
             attrs.pop('dependencies')
             attrs.pop('dependenciesKind', None)
@@ -513,7 +547,7 @@ class OperationAbstract:
             which is always safe.
     """
 
-    fmu: FMU = None
+    fmu: FMU | None = None
     model_description: ModelDescription | None = None
     read_only: bool = False
 
@@ -562,11 +596,11 @@ class OperationAbstract:
     def model_structure_attrs(self, section: str, attrs: dict[str, str]):
         """Called for each entry of the `<ModelStructure>` section.
 
-        For FMI 2.0, `section` is the name of the enclosing sub-section
+        For FMI-2, `section` is the name of the enclosing sub-section
         (`"Outputs"`, `"Derivatives"`, `"InitialUnknowns"`) and `attrs` holds the
         attributes of an `<Unknown>` element (1-based `index` of the variable).
 
-        For FMI 3.0, `section` is the name of the element itself
+        For FMI-3, `section` is the name of the element itself
         (`"Output"`, `"ContinuousStateDerivative"`, `"InitialUnknown"`,
         `"EventIndicator"`, `"ClockedState"`) and `attrs` holds its attributes
         (including `valueReference`).
@@ -674,7 +708,52 @@ class OperationMergeTopLevel(OperationAbstract):
         return 0
 
 
-class OperationRenameFromCSV(OperationAbstract):
+class OperationRename(OperationAbstract):
+    """Rename or remove ports according to a mapping of names.
+
+    If the new name is empty, the port is removed. Ports not in the mapping
+    are kept unchanged.
+
+    Args:
+        translations (dict[str, str]): Mapping from original to new names.
+
+    Attributes:
+        translations (dict[str, str]): Mapping from original to new names.
+        found (set[str]): Original names of the mapping met in the FMU (among
+            the ports in scope), once the operation is applied.
+
+    Example:
+        ```python
+        with FMU("model.fmu") as fmu:
+            fmu.apply_operation(OperationRename({"u": "speed", "debug": ""}))
+            fmu.repack("model-renamed.fmu")
+        ```
+    """
+
+    def __repr__(self):
+        return f"Rename {len(self.translations)} port(s)"
+
+    def __init__(self, translations: dict[str, str]):
+        self.translations = dict(translations)
+        self.found: set[str] = set()
+
+    def port_attrs(self, fmu_port):
+        name = fmu_port['name']
+        try:
+            new_name = self.translations[name]
+            self.found.add(name)
+        except KeyError:
+            new_name = name  # if port is not in the mapping, keep old name
+
+        if new_name:
+            fmu_port['name'] = new_name
+            return 0
+        else:
+            # we want to delete this name!
+            return 1
+
+
+class OperationRenameFromCSV(OperationRename):
     """Rename or remove ports according to a CSV mapping file.
 
     Reads a semicolon-delimited CSV where column 0 is the original name
@@ -694,31 +773,18 @@ class OperationRenameFromCSV(OperationAbstract):
 
     def __init__(self, csv_filename):
         self.csv_filename = csv_filename
-        self.translations = {}
+        translations = {}
 
         try:
             with open_text(csv_filename) as csvfile:
                 reader = csv.reader(csvfile, delimiter=';', quotechar="'")
                 for row in reader:
-                    self.translations[row[0]] = row[1]
+                    translations[row[0]] = row[1]
         except FileNotFoundError:
-            raise OperationError(f"file '{csv_filename}' is not found")
+            raise OperationError(f"File '{csv_filename}' is not found.") from None
         except IndexError:
-            raise OperationError(f"file '{csv_filename}' should contain two columns")
-
-    def port_attrs(self, fmu_port):
-        name = fmu_port['name']
-        try:
-            new_name = self.translations[fmu_port['name']]
-        except KeyError:
-            new_name = name  # if port is not in CSV file, keep old name
-
-        if new_name:
-            fmu_port['name'] = new_name
-            return 0
-        else:
-            # we want to delete this name!
-            return 1
+            raise OperationError(f"File '{csv_filename}' should contain two columns.") from None
+        super().__init__(translations)
 
 
 class OperationRemoveRegexp(OperationAbstract):
@@ -803,7 +869,7 @@ class OperationSummary(OperationAbstract):
         self.number_of_event_indicators = 0
 
     def __repr__(self):
-        return f"FMU Summary"
+        return "FMU Summary"
 
     def fmi_attrs(self, attrs):
         logger.info(f"| fmu filename = {self.fmu.fmu_filename}")
@@ -815,30 +881,30 @@ class OperationSummary(OperationAbstract):
                 hash_md5.update(chunk)
         digest = hash_md5.hexdigest()
         logger.info(f"| MD5Sum = {digest}")
-        logger.info(f"|")
-        logger.info(f"| FMI properties: ")
+        logger.info("|")
+        logger.info("| FMI properties: ")
         for (k, v) in attrs.items():
             logger.info(f"|  - {k} = {v}")
-        logger.info(f"|")
+        logger.info("|")
 
     def cosimulation_attrs(self, attrs):
         logger.info("| Co-Simulation capabilities: ")
         for (k, v) in attrs.items():
             logger.info(f"|  - {k} = {v}")
-        logger.info(f"|")
+        logger.info("|")
 
     def modelexchange_attrs(self, attrs):
         self.has_model_exchange = True
         logger.info("| Model Exchange capabilities: ")
         for (k, v) in attrs.items():
             logger.info(f"|  - {k} = {v}")
-        logger.info(f"|")
+        logger.info("|")
 
     def experiment_attrs(self, attrs):
         logger.info("| Default Experiment values: ")
         for (k, v) in attrs.items():
             logger.info(f"|  - {k} = {v}")
-        logger.info(f"|")
+        logger.info("|")
 
     def port_attrs(self, fmu_port) -> int:
         causality = fmu_port.get("causality", "local")
@@ -859,7 +925,7 @@ class OperationSummary(OperationAbstract):
             pass  # no binaries
 
         if os.path.isdir(os.path.join(self.fmu.tmp_directory, "sources")):
-            logger.info(f"|  - RT (sources available)")
+            logger.info("|  - RT (sources available)")
 
         resource_dir = os.path.join(self.fmu.tmp_directory, "resources")
         if os.path.isdir(resource_dir):
@@ -904,12 +970,12 @@ class OperationRemoveSources(OperationAbstract):
 
     Strips the embedded C/C++ source files that some FMUs include for
     recompilation on the target platform, and the `<SourceFiles>` elements
-    (FMI 2.0) that list them. For FMI 3.0, the list of sources is
+    (FMI-2) that list them. For FMI-3, the list of sources is
     `sources/buildDescription.xml`, removed with the directory.
     """
 
     def __repr__(self):
-        return f"Remove sources"
+        return "Remove sources"
 
     def closure(self):
         try:

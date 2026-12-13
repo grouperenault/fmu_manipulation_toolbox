@@ -1,6 +1,6 @@
-# Version 7
-# Container flags <MT> <Profiling> <Sequential>
-0 0 0
+# Version 11
+# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+0 0 0 50 0
 # Internal time step in seconds
 0.001
 # NB of embedded FMU's
@@ -42,5 +42,5 @@
 0 0
 # clock
 0 0
-# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> [<FMU_VR> <VR>]
+# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> <VARIABILITY> <INTERVAL> <SHIFT> [...]
 0 0

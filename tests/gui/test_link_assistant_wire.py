@@ -9,10 +9,13 @@ try:
 
     _app = QApplication.instance() or QApplication([])
     from fmu_manipulation_toolbox.gui.fmucontainer.__main__ import MainWindow
-    from fmu_manipulation_toolbox.gui.fmucontainer.details.link_assistant import (
-        _CriterionEditor, StagedLink, A_TO_B)
+    from fmu_manipulation_toolbox.gui.fmucontainer.details.link_assistant import A_TO_B, StagedLink, _CriterionEditor
     from fmu_manipulation_toolbox.gui.fmucontainer.details.link_matching import (
-        AffixRule, ALREADY_FED, LOSSY, SIZE_MISMATCH)
+        ALREADY_FED,
+        LOSSY,
+        SIZE_MISMATCH,
+        AffixRule,
+    )
     from fmu_manipulation_toolbox.gui.fmucontainer.details.wire_detail import wire_sides
 except Exception as exc:  # pragma: no cover - environment dependent
     pytest.skip(f"GUI dependencies not available: {exc}", allow_module_level=True)
@@ -106,7 +109,7 @@ def test_inputs_fed_elsewhere_are_errors(window, ball):
 def test_exposed_input_is_fed(window, ball):
     scene = window._graph.scene
     position, velocity = scene.add_node(ball / "bb_position.fmu"), scene.add_node(ball / "bb_velocity.fmu")
-    position.user_exposed_inputs["velocity"] = True
+    position.user_exposed_inputs["velocity"] = "velocity"
     wire = scene.add_wire(velocity, position)
     side_a, side_b = wire_sides(wire)
     assert side_b.fed == {"velocity"}
@@ -114,8 +117,8 @@ def test_exposed_input_is_fed(window, ball):
 
 def test_array_sizes(window, data_dir):
     scene = window._graph.scene
-    arrays = scene.add_node(data_dir / "array" / "scalar2array-3.fmu")       # FMI 3 arrays
-    aggregates = scene.add_node(data_dir / "array" / "array2scalar-2.fmu")   # FMI 2 aggregates
+    arrays = scene.add_node(data_dir / "array" / "scalar2array-3.fmu")       # FMI-3 arrays
+    aggregates = scene.add_node(data_dir / "array" / "array2scalar-2.fmu")   # FMI-2 aggregates
     wire = scene.add_wire(arrays, aggregates)
     side_a, side_b = wire_sides(wire)
     sizes_a = {port.name: port.size for port in side_a.ports if port.causality == "output"}

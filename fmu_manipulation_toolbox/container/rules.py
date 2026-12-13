@@ -1,13 +1,16 @@
 """Wiring rules of a container: ports of the embedded FMUs, container inputs, links, auto-wiring."""
 
 import logging
+import re
 
 from .embedded import EmbeddedFMU
 from .errors import FMUContainerError
 from .types import CONVERSION_FUNCTION, is_lossy
 
-
 logger = logging.getLogger("fmu_manipulation_toolbox")
+
+LS_BUS_MIME_TYPE = re.compile(r'application/org\.fmi-standard\.fmi-ls-bus\.([\w-]+)(?:\s*;\s*version="([^"]*)")?',
+                              re.IGNORECASE)
 
 
 class ContainerPort:
@@ -32,16 +35,69 @@ class ContainerPort:
         try:
             self.port = fmu.ports[port_name]
         except KeyError:
-            raise FMUContainerError(f"Port '{fmu.name}/{port_name}' does not exist")
+            raise FMUContainerError(f"Port '{fmu.name}/{port_name}' does not exist.") from None
+
+    @property
+    def label(self) -> str:
+        """The name of the port, with its FMU, between single quotes: `'a.fmu/y'`."""
+        return f"'{self.fmu.name}/{self.port.name}'"
 
     def __repr__(self):
-        return f"Port {self.fmu.name}/{self.port.name}"
+        return f"Port {self.label}"
+
+    def is_exposable(self, role: str) -> bool:
+        """Whether the port can be exposed as `role` (INPUT, OUTPUT) of the container. Clocks and clocked variables
+        cannot: the container has no clocked partition on its interface. Such a port is reported as an error and
+        left out, the build goes on."""
+        if self.port.is_clocked:
+            logger.error(f"Cannot use {self} as {role} of the container: clocks and clocked variables cannot be "
+                         f"exposed. It is not exposed.")
+            return False
+        return True
+
+    def check_structural_parameter(self):
+        """A structural parameter exposed on the container is set in Configuration Mode: it must be a scalar, and
+        not give the dimension of an array (the container is built for the dimensions of the arrays).
+
+        Raises:
+            FMUContainerError: If the structural parameter is an array or gives the dimension of a port.
+        """
+        if self.port.dimensions:
+            raise FMUContainerError(f"Cannot expose {self}: an array structural parameter is not supported.")
+        for port in self.fmu.ports.values():
+            if ("valueReference", self.port.vr) in port.dimensions:
+                raise FMUContainerError(f"Cannot expose {self}: it gives the dimension of '{port.name}'.")
 
     def __hash__(self):
         return hash(str(self))
 
     def __eq__(self, other):
         return str(self) == str(other)
+
+
+def _ls_bus_mime_type(mime_type: str | None) -> tuple[str, str | None] | None:
+    """Bus type and version of an LS-BUS MIME type, `None` for any other MIME type."""
+    match = LS_BUS_MIME_TYPE.fullmatch(mime_type.strip()) if mime_type else None
+    return (match.group(1).lower(), match.group(2)) if match else None
+
+
+def check_ls_bus_mime_types(cport_from: ContainerPort, cport_to: ContainerPort):
+    """Refuse a link between two different types of bus, and warn about two versions of a type of bus.
+
+    Raises:
+        FMUContainerError: If the two ports are LS-BUS variables of different types of bus.
+    """
+    from_type = _ls_bus_mime_type(cport_from.port.mime_type)
+    to_type = _ls_bus_mime_type(cport_to.port.mime_type)
+    if from_type is None or to_type is None:
+        return
+
+    if from_type[0] != to_type[0]:
+        raise FMUContainerError(f"Cannot connect {cport_from} to port {cport_to.label}: "
+                                f"different LS-BUS types ({from_type[0]} and {to_type[0]}).")
+    if from_type[1] != to_type[1]:
+        logger.warning(f"{cport_from} and port {cport_to.label} use different versions of LS-BUS {from_type[0]}: "
+                       f"{from_type[1]} and {to_type[1]}.")
 
 
 class ContainerInput:
@@ -76,19 +132,19 @@ class ContainerInput:
                 or causalities do not match.
         """
         if cport_to in self.cport_list: # Cannot be reached ! (Assembly prevent this to happen)
-            raise FMUContainerError(f"Duplicate INPUT {cport_to} already connected to {self.name}")
+            raise FMUContainerError(f"{cport_to} is already connected to the input '{self.name}'.")
 
         if cport_to.port.type_name != self.type_name:
-            raise FMUContainerError(f"Cannot connect {self.name} of type {self.type_name} to "
-                                    f"{cport_to} of type {cport_to.port.type_name}")
+            raise FMUContainerError(f"Cannot connect '{self.name}' of type '{self.type_name}' to "
+                                    f"port {cport_to.label} of type '{cport_to.port.type_name}'.")
 
         if cport_to.port.size() != self.size:
-            raise FMUContainerError(f"Cannot connect {self.name} with dimension {self.size} to "
-                                    f"{cport_to} with dimension {cport_to.port.size()}")
+            raise FMUContainerError(f"Cannot connect '{self.name}' of dimension {self.size} to "
+                                    f"port {cport_to.label} of dimension {cport_to.port.size()}.")
 
         if cport_to.port.causality != self.causality:
-            raise FMUContainerError(f"Cannot connect {self.causality.upper()} {self.name} to "
-                                    f"{cport_to.port.causality.upper()} {cport_to}")
+            raise FMUContainerError(f"Cannot connect the {self.causality} '{self.name}' to "
+                                    f"the {cport_to.port.causality} {cport_to.label}.")
 
         self.cport_list.append(cport_to)
 
@@ -121,7 +177,7 @@ class Link:
 
     def __init__(self, cport_from: ContainerPort):
         self.name = cport_from.fmu.id + "." + cport_from.port.name  # strip .fmu suffix
-        self.cport_from = cport_from
+        self.cport_from: ContainerPort | None = cport_from
         self.cport_to_list: list[ContainerPort] = []
         self.size = cport_from.port.size()
         self.conversions: dict[str, str] = {}
@@ -132,7 +188,7 @@ class Link:
                 self.cport_from = None
                 self.add_target(cport_from)
             else:
-                raise FMUContainerError(f"{cport_from} is {cport_from.port.causality} instead of OUTPUT")
+                raise FMUContainerError(f"{cport_from} has the causality '{cport_from.port.causality}', not 'output'.")
 
     def add_target(self, cport_to: ContainerPort):
         """Add a destination input port to this link.
@@ -145,25 +201,28 @@ class Link:
                 incompatible and no conversion exists.
         """
         if not cport_to.port.causality == "input":
-            raise FMUContainerError(f"{cport_to} is {cport_to.port.causality} instead of INPUT")
+            raise FMUContainerError(f"{cport_to} has the causality '{cport_to.port.causality}', not 'input'.")
 
         if cport_to.port.type_name == "clock" and self.cport_from is None:
             self.cport_to_list.append(cport_to)
         elif cport_to.port.type_name == self.cport_from.port.type_name:
             if cport_to.port.dimensions == self.cport_from.port.dimensions:
+                check_ls_bus_mime_types(self.cport_from, cport_to)
                 self.cport_to_list.append(cport_to)
             else:
-                raise FMUContainerError(f"failed to connect {self.cport_from} to {cport_to} due dimensions mismatch.")
+                raise FMUContainerError(f"Cannot connect {self.cport_from} to port {cport_to.label}: their dimensions "
+                                        f"differ.")
         else:
             conversion = self.get_conversion(cport_to)
             if conversion:
-                if is_lossy(conversion):
-                    logger.warning(f"Lossy conversion {conversion.lstrip('_')} applied "
-                                   f"from {self.cport_from} to {cport_to}.")
+                if is_lossy(conversion) and self.cport_from is not None:
+                    logger.warning(f"Lossy conversion '{conversion.lstrip('_')}': "
+                                   f"{self.cport_from.label} → {cport_to.label}.")
                 self.cport_to_list.append(cport_to)
                 self.conversions[cport_to.port.type_name] = conversion
             else:
-                raise FMUContainerError(f"failed to connect {self.cport_from} to {cport_to} due to type.")
+                raise FMUContainerError(f"Cannot connect {self.cport_from} to port {cport_to.label}: their types "
+                                        f"differ.")
 
     def get_conversion(self, cport_to: ContainerPort) -> str | None:
         """Look up the conversion function for connecting to a different type.
@@ -177,6 +236,7 @@ class Link:
                 conversion is available.
         """
         try:
+            assert self.cport_from is not None
             conversion = f"{self.cport_from.port.type_name}/{cport_to.port.type_name}"
             return CONVERSION_FUNCTION[conversion]
         except KeyError:

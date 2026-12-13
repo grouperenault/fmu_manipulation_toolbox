@@ -1,40 +1,91 @@
 #include <stdarg.h>
 #include <string.h>
 
-#include "config.h" /* for STRLCAT/STRLCPY */
+#include "file.h" /* for STRLCAT/STRLCPY */
 #include "convert.h"
+#include "cache.h"
 #include "container.h"
 #include "fmu.h"
 #include "logger.h"
+#include "path.h"
 #include "profile.h"
+#include "trace.h"
 
 //#define DEBUG
 
 /*
- * FMI-importer supporting FMI-2.0 and FMI-3.0. FMUs are handled through fmu_t pointers.
+ * FMI-importer supporting FMI-2 and FMI-3. FMUs are handled through fmu_t pointers.
  */
 
 /* Shared per-type IO translation loops. Defined at file scope so the plain and
    the continuous-only exchange functions share one implementation. */
-#define SET_INPUT(variable, fmi_type, c_type)                                                       \
-    for (unsigned long i = 0; i < fmu_io-> variable .in.nb; i += 1) {                               \
-        const unsigned int fmu_vr = fmu_io->   variable .in.translations[i].fmu_vr;                 \
-        const unsigned int local_vr = fmu_io-> variable .in.translations[i].vr;                     \
-        const unsigned int dimension = fmu_io->variable .in.translations[i].dimension;              \
-        status = fmuSet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable [local_vr], dimension); \
-        if (status != FMU_STATUS_OK)                                                                \
-            return status;                                                                          \
+#define SET_INPUT(variable, fmi_type, c_type)                                                               \
+    for (unsigned long i = 0; i < fmu_io-> variable .in.nb; i += 1) {                                       \
+        const unsigned int fmu_vr    = fmu_io-> variable .in.translations[i].fmu_vr;                        \
+        const unsigned int local_vr  = fmu_io-> variable .in.translations[i].vr;                            \
+        const unsigned int dimension = fmu_io-> variable .in.translations[i].dimension;                     \
+        status = fmuSet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable .locals [local_vr], dimension); \
+        if (status != FMU_STATUS_OK)                                                                        \
+            return status;                                                                                  \
     }
 
-#define GET_OUTPUT(variable, fmi_type, c_type)                                                      \
-    for (size_t i = 0; i < fmu_io-> variable .out.nb; i += 1) {                                     \
-        const fmu_vr_t fmu_vr = fmu_io-> variable .out.translations[i].fmu_vr;                      \
-        const fmu_vr_t local_vr = fmu_io-> variable .out.translations[i].vr;                        \
-        const unsigned int dimension = fmu_io-> variable .out.translations[i].dimension;            \
-        status = fmuGet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable [local_vr], dimension); \
-        if (status != FMU_STATUS_OK)                                                                \
-            return status;                                                                          \
+#define GET_OUTPUT(variable, fmi_type, c_type)                                                              \
+    for (size_t i = 0; i < fmu_io-> variable .out.nb; i += 1) {                                             \
+        const fmu_vr_t fmu_vr        = fmu_io-> variable .out.translations[i].fmu_vr;                       \
+        const fmu_vr_t local_vr      = fmu_io-> variable .out.translations[i].vr;                           \
+        const unsigned int dimension = fmu_io-> variable .out.translations[i].dimension;                    \
+        status = fmuGet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable .locals [local_vr], dimension); \
+        if (status != FMU_STATUS_OK)                                                                        \
+            return status;                                                                                  \
     }
+
+
+int fmu_string_copy(fmu_string_t *string, const char *value) {
+    const size_t size = strlen(value) + 1;
+    if (string->max_size < size) {
+        char *data = realloc(string->data, size);
+        if (!data)
+            return -1;
+        string->data = data;
+        string->max_size = size;
+    }
+    memcpy(string->data, value, size);
+
+    return 0;
+}
+
+
+int fmu_binary_copy(fmu_binary_t *binary, const uint8_t *data, size_t size) {
+    if (binary->max_size < size) {
+        uint8_t *buffer = realloc(binary->data, size);
+        if (!buffer)
+            return -1;
+        binary->data = buffer;
+        binary->max_size = size;
+    }
+    if (size > 0)
+        memcpy(binary->data, data, size);
+    binary->size = size;
+
+    return 0;
+}
+
+
+/* The values of local strings (or binaries) as the arrays of the FMI functions, in the buffers of the container. */
+static const char * const *fmu_strings_values(const container_t *container, unsigned long local_vr,
+                                              unsigned int dimension) {
+    for (unsigned int k = 0; k < dimension; k += 1)
+        container->strings_tmp[k] = container->strings.locals[local_vr + k].data;
+    return container->strings_tmp;
+}
+
+
+static void fmu_binaries_values(const container_t *container, unsigned long local_vr, unsigned int dimension) {
+    for (unsigned int k = 0; k < dimension; k += 1) {
+        container->binaries_size_tmp[k] = container->binaries.locals[local_vr + k].size;
+        container->binaries_tmp[k] = container->binaries.locals[local_vr + k].data;
+    }
+}
 
 
 fmu_status_t fmu_set_inputs(const fmu_t* fmu) {
@@ -45,8 +96,13 @@ fmu_status_t fmu_set_inputs(const fmu_t* fmu) {
 #endif
     const fmu_io_t* fmu_io = &fmu->fmu_io;
 #ifdef DEBUG
-        LOGGER_DEBUG("[DEBUG] Time=%e | fmu_set_inputs(%s)", fmu->container->time, fmu->name);
+        LOGGER_DEBUG("Time %e: fmu_set_inputs('%s').", fmu->container->time, fmu->name);
 #endif
+
+    /* The values set by the importer on the container since the last synchronization of the FMU */
+    status = cache_sync_fmu_now(fmu->container, (unsigned long)fmu->index, false);
+    if (status != FMU_STATUS_OK)
+        return status;
 
     FOR_ALL_NUMERIC_TYPES(SET_INPUT)
 
@@ -55,7 +111,7 @@ fmu_status_t fmu_set_inputs(const fmu_t* fmu) {
         const unsigned int fmu_vr = fmu_io->strings.in.translations[i].fmu_vr;
         const unsigned int local_vr = fmu_io->strings.in.translations[i].vr;
         const unsigned int dimension = fmu_io->strings.in.translations[i].dimension;
-        status = fmuSetString(fmu, &fmu_vr, 1, (const char *const*)&container->strings[local_vr], dimension);
+        status = fmuSetString(fmu, &fmu_vr, 1, fmu_strings_values(container, local_vr, dimension), dimension);
         if (status != FMU_STATUS_OK)
             return status;
     }
@@ -65,8 +121,8 @@ fmu_status_t fmu_set_inputs(const fmu_t* fmu) {
         const unsigned int fmu_vr = fmu_io->binaries.in.translations[i].fmu_vr;
         const unsigned int local_vr = fmu_io->binaries.in.translations[i].vr;
         const unsigned int dimension = fmu_io->binaries.in.translations[i].dimension;
-        status = fmuSetBinary(fmu, &fmu_vr, 1, &container->binaries[local_vr].size,
-                              (const uint8_t *const*)&container->binaries[local_vr].data, dimension);
+        fmu_binaries_values(container, local_vr, dimension);
+        status = fmuSetBinary(fmu, &fmu_vr, 1, container->binaries_size_tmp, container->binaries_tmp, dimension);
         if (status != FMU_STATUS_OK)
             return status;
     }
@@ -83,8 +139,69 @@ fmu_status_t fmu_set_clocks(const fmu_t* fmu) {
     for (unsigned long i = 0; i < fmu_io->clocks.in.nb; i += 1) {
         const unsigned int fmu_vr = fmu_io->clocks.in.translations[i].fmu_vr;
         const unsigned int local_vr = fmu_io->clocks.in.translations[i].vr;
-        if (container->clocks[local_vr]) {
-            status = fmuSetClock(fmu, &fmu_vr, 1, &container->clocks[local_vr]);
+        if (container->clocks.locals[local_vr]) {
+            status = fmuSetClock(fmu, &fmu_vr, 1, &container->clocks.locals[local_vr]);
+            if (status != FMU_STATUS_OK)
+                return status;
+        }
+    }
+
+    return FMU_STATUS_OK;
+}
+
+
+bool fmu_clock_has_inputs(const fmu_t* fmu, unsigned long clock_vr) {
+    const fmu_io_t* fmu_io = &fmu->fmu_io;
+
+#define HAS_CLOCKED_INPUT(variable, fmi_type, c_type)                                                       \
+    for (unsigned long i = 0; i < fmu_io->clocked_ ## variable .nb_in; i += 1) {                            \
+        if (fmu_io->clocked_ ## variable .in[i].clock_vr == clock_vr)                                       \
+            return true;                                                                                    \
+    }
+
+    FOR_ALL_NUMERIC_TYPES(HAS_CLOCKED_INPUT)
+    HAS_CLOCKED_INPUT(strings, String, const char*)
+    HAS_CLOCKED_INPUT(binaries, Binary, uint8_t*)
+#undef HAS_CLOCKED_INPUT
+
+    return false;
+}
+
+
+/* There is no schedule without any time-based clock. */
+static bool fmu_clock_is_scheduled(const container_t* container, unsigned long clock_vr) {
+    return container->clocks_list.active && container->clocks_list.active[clock_vr];
+}
+
+
+fmu_status_t fmu_set_clocks_before_outputs(const fmu_t* fmu) {
+    const container_t* container = fmu->container;
+    const fmu_io_t* fmu_io = &fmu->fmu_io;
+
+    for (unsigned long i = 0; i < fmu_io->clocks.in.nb; i += 1) {
+        const unsigned int fmu_vr = fmu_io->clocks.in.translations[i].fmu_vr;
+        const unsigned int local_vr = fmu_io->clocks.in.translations[i].vr;
+        if (fmu_clock_is_scheduled(container, local_vr) && !fmu_clock_has_inputs(fmu, local_vr)) {
+            fmu_status_t status = fmuSetClock(fmu, &fmu_vr, 1, &container->clocks.locals[local_vr]);
+            if (status != FMU_STATUS_OK)
+                return status;
+        }
+    }
+
+    return FMU_STATUS_OK;
+}
+
+
+fmu_status_t fmu_set_clocks_after_outputs(const fmu_t* fmu) {
+    const container_t* container = fmu->container;
+    const fmu_io_t* fmu_io = &fmu->fmu_io;
+
+    for (unsigned long i = 0; i < fmu_io->clocks.in.nb; i += 1) {
+        const unsigned int fmu_vr = fmu_io->clocks.in.translations[i].fmu_vr;
+        const unsigned int local_vr = fmu_io->clocks.in.translations[i].vr;
+        if (container->clocks.locals[local_vr] && (!fmu_clock_is_scheduled(container, local_vr) ||
+            fmu_clock_has_inputs(fmu, local_vr))) {
+            fmu_status_t status = fmuSetClock(fmu, &fmu_vr, 1, &container->clocks.locals[local_vr]);
             if (status != FMU_STATUS_OK)
                 return status;
         }
@@ -95,6 +212,7 @@ fmu_status_t fmu_set_clocks(const fmu_t* fmu) {
 
 
 fmu_status_t fmu_set_clocked_inputs(const fmu_t* fmu) {
+    const bool *clocks = fmu->container->clocks.locals;
     fmu_status_t status = FMU_STATUS_OK;
     const container_t* container = fmu->container;
 #ifdef DEBUG
@@ -103,23 +221,23 @@ fmu_status_t fmu_set_clocked_inputs(const fmu_t* fmu) {
     const fmu_io_t* fmu_io = &fmu->fmu_io;
 
 #ifdef DEBUG
-    LOGGER_DEBUG("[DEBUG] time=%e | fmu_set_clocked_inputs(fmu=%s)", fmu->container->time, fmu->name);
+    LOGGER_DEBUG("Time %e: fmu_set_clocked_inputs('%s').", fmu->container->time, fmu->name);
 #endif
 
 
-#define SET_CLOCKED_INPUT(variable, fmi_type, c_type)                                                       \
-    for (unsigned long i = 0; i < fmu_io->clocked_ ## variable .nb_in; i += 1) {                            \
-        fmu_clocked_port_t *clocked_port = &fmu_io->clocked_ ## variable .in[i];                            \
-        if (container->clocks[clocked_port->clock_vr]) {                                                    \
-            for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {                        \
-                const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;         \
-                const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;           \
-                const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;   \
-                status = fmuSet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable [local_vr], dimension); \
-                if (status != FMU_STATUS_OK)                                                                \
-                    return status;                                                                          \
-            }                                                                                               \
-        }                                                                                                   \
+#define SET_CLOCKED_INPUT(variable, fmi_type, c_type)                                                               \
+    for (unsigned long i = 0; i < fmu_io->clocked_ ## variable .nb_in; i += 1) {                                    \
+        fmu_clocked_port_t *clocked_port = &fmu_io->clocked_ ## variable .in[i];                                    \
+        if (clocks[clocked_port->clock_vr]) {                                                                       \
+            for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {                                \
+                const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;                 \
+                const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;                   \
+                const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;           \
+                status = fmuSet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable .locals [local_vr], dimension); \
+                if (status != FMU_STATUS_OK)                                                                        \
+                    return status;                                                                                  \
+            }                                                                                                       \
+        }                                                                                                           \
     }
     /*
      * CLOCKED INPUTs
@@ -129,12 +247,12 @@ fmu_status_t fmu_set_clocked_inputs(const fmu_t* fmu) {
     /* strings: Need to add a (cast) to avoid a warning */
     for (unsigned long i = 0; i < fmu_io->clocked_strings.nb_in; i += 1) {
         fmu_clocked_port_t *clocked_port = &fmu_io->clocked_strings.in[i];
-        if (container->clocks[clocked_port->clock_vr]) {
+        if (clocks[clocked_port->clock_vr]) {
             for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {
                 const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;
                 const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;
                 const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;
-                status = fmuSetString(fmu, &fmu_vr, 1, (const char *const*)&container->strings[local_vr], dimension);
+                status = fmuSetString(fmu, &fmu_vr, 1, fmu_strings_values(container, local_vr, dimension), dimension);
                 if (status != FMU_STATUS_OK)
                     return status;
             }
@@ -144,13 +262,14 @@ fmu_status_t fmu_set_clocked_inputs(const fmu_t* fmu) {
     /* binaries: Need to add size parameter */
     for (unsigned long i = 0; i < fmu_io->clocked_binaries.nb_in; i += 1) {
         fmu_clocked_port_t *clocked_port = &fmu_io->clocked_binaries.in[i];
-        if (container->clocks[clocked_port->clock_vr]) {
+        if (clocks[clocked_port->clock_vr]) {
             for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {
                 const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;
                 const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;
                 const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;
-                status = fmuSetBinary(fmu, &fmu_vr, 1, &container->binaries[local_vr].size,
-                        (const uint8_t *const*)&container->binaries[local_vr].data, dimension);
+                fmu_binaries_values(container, local_vr, dimension);
+                status = fmuSetBinary(fmu, &fmu_vr, 1, container->binaries_size_tmp, container->binaries_tmp,
+                                      dimension);
                 if (status != FMU_STATUS_OK)
                     return status;
             }
@@ -170,7 +289,7 @@ fmu_status_t fmu_get_outputs(const fmu_t* fmu) {
     fmu_status_t status = FMU_STATUS_OK;
 
 #ifdef DEBUG
-    LOGGER_DEBUG("[DEBUG] time=%e | fmu_get_outputs(fmu=%s)", fmu->container->time, fmu->name);
+    LOGGER_DEBUG("Time %e: fmu_get_outputs('%s').", fmu->container->time, fmu->name);
 #endif
 
     FOR_ALL_NUMERIC_TYPES(GET_OUTPUT)
@@ -186,8 +305,10 @@ fmu_status_t fmu_get_outputs(const fmu_t* fmu) {
                 return status;
 
             for(unsigned int j = 0; j < dimension; j += 1) {
-                free(container->strings[local_vr + j]);
-                container->strings[local_vr + j] = strdup(container->strings_tmp[j]);
+                if (fmu_string_copy(&container->strings.locals[local_vr + j], container->strings_tmp[j])) {
+                    LOGGER_ERROR("Cannot allocate memory to get the outputs.");
+                    return FMU_STATUS_ERROR;
+                }
             }
     }
 
@@ -200,18 +321,11 @@ fmu_status_t fmu_get_outputs(const fmu_t* fmu) {
             if (status != FMU_STATUS_OK)
                 return status;
             for(unsigned int j=0; j < dimension; j += 1) {
-                size_t size = container->binaries_size_tmp[j];
-                if (container->binaries[local_vr + j].max_size < size) {
-                    free(container->binaries[local_vr + j].data);
-                    container->binaries[local_vr + j].data = malloc(size * sizeof(*container->binaries[local_vr + j].data));
-                    if (! container->binaries[local_vr + j].data) {
-                        LOGGER_ERROR("Cannot allocate memory for get output.");
-                        return FMU_STATUS_ERROR;
-                    }
-                    container->binaries[local_vr + j].max_size = size;
+                if (fmu_binary_copy(&container->binaries.locals[local_vr + j], container->binaries_tmp[j],
+                                    container->binaries_size_tmp[j])) {
+                    LOGGER_ERROR("Cannot allocate memory to get the outputs.");
+                    return FMU_STATUS_ERROR;
                 }
-                memcpy(container->binaries[local_vr + j].data, container->binaries_tmp[j], size);
-                container->binaries[local_vr + j].size = size;
             }
         }
 
@@ -224,7 +338,7 @@ fmu_status_t fmu_get_outputs(const fmu_t* fmu) {
 
 /*
  * Continuous Time Mode variants: exchange ONLY the continuous (real) couplings.
- * Per FMI-2.0 2.1.3, discrete variables (booleans/integers) may only be set/get
+ * Per FMI-2 §2.1.3, discrete variables (booleans/integers) may only be set/get
  * in Event or Initialization Mode; exchanging them in Continuous Time Mode is
  * illegal and corrupts the target FMU (e.g. a bounce "reset" edge detector).
  */
@@ -232,6 +346,11 @@ fmu_status_t fmu_set_continuous_inputs(const fmu_t* fmu) {
     fmu_status_t status = FMU_STATUS_OK;
     const container_t* container = fmu->container;
     const fmu_io_t* fmu_io = &fmu->fmu_io;
+
+    /* The real values set by the importer on the container since the last synchronization of the FMU */
+    status = cache_sync_fmu_now(fmu->container, (unsigned long)fmu->index, true);
+    if (status != FMU_STATUS_OK)
+        return status;
 
     SET_INPUT(reals64, Real64, double)
     SET_INPUT(reals32, Real32, float)
@@ -265,34 +384,38 @@ fmu_status_t fmu_get_clocked_outputs(const fmu_t* fmu) {
     fmu_status_t status = FMU_STATUS_OK;
 
 #ifdef DEBUG
-    LOGGER_DEBUG("[DEBUG] time=%e | fmu_get_clocked_outputs(fmu=%s)", fmu->container->time, fmu->name);
+    LOGGER_DEBUG("Time %e: fmu_get_clocked_outputs('%s').", fmu->container->time, fmu->name);
 #endif
 
     for (size_t i = 0; i < fmu_io->clocks.out.nb; i += 1) {
         const fmu_vr_t fmu_vr = fmu_io->clocks.out.translations[i].fmu_vr;
         const fmu_vr_t local_vr = fmu_io->clocks.out.translations[i].vr;
-        status = fmuGetClock(fmu, &fmu_vr, 1, &container->clocks[local_vr]);
+        status = fmuGetClock(fmu, &fmu_vr, 1, &container->clocks.locals[local_vr]);
         if (status != FMU_STATUS_OK)
             return status;
+#ifdef DEBUG
+        LOGGER_DEBUG("Time %e: fmu_get_clocked_outputs('%s'): the clock %u is %s.", fmu->container->time,
+                     fmu->name, fmu_vr, container->clocks.locals[local_vr] ? "active" : "inactive");
+#endif
     }
 
     /*
      * CLOCKED OUTPUTs
      */
 
-#define GET_CLOCKED_OUTPUT(variable, fmi_type, c_type)                                                      \
-    for (unsigned long i = 0; i < fmu_io->clocked_ ## variable .nb_out; i += 1) {                           \
-        fmu_clocked_port_t *clocked_port = &fmu_io->clocked_ ## variable .out[i];                           \
-        if (container->clocks[clocked_port->clock_vr]) {                                                    \
-            for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {                        \
-                const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;         \
-                const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;           \
-                const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;   \
-                status = fmuGet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable [local_vr], dimension); \
-                if (status != FMU_STATUS_OK)                                                                \
-                    return status;                                                                          \
-            }                                                                                               \
-        }                                                                                                   \
+#define GET_CLOCKED_OUTPUT(variable, fmi_type, c_type)                                                              \
+    for (unsigned long i = 0; i < fmu_io->clocked_ ## variable .nb_out; i += 1) {                                   \
+        fmu_clocked_port_t *clocked_port = &fmu_io->clocked_ ## variable .out[i];                                   \
+        if (container->clocks.locals[clocked_port->clock_vr]) {                                                     \
+            for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {                                \
+                const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;                 \
+                const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;                   \
+                const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;           \
+                status = fmuGet ## fmi_type (fmu, &fmu_vr, 1, &container-> variable .locals [local_vr], dimension); \
+                if (status != FMU_STATUS_OK)                                                                        \
+                    return status;                                                                                  \
+            }                                                                                                       \
+        }                                                                                                           \
     }
 
     FOR_ALL_NUMERIC_TYPES(GET_CLOCKED_OUTPUT)
@@ -300,17 +423,20 @@ fmu_status_t fmu_get_clocked_outputs(const fmu_t* fmu) {
     /* strings: Need to add a (cast) to avoid a warning */
     for (unsigned long i = 0; i < fmu_io->clocked_strings.nb_out; i += 1) {
         fmu_clocked_port_t *clocked_port = &fmu_io->clocked_strings.out[i];
-        if (container->clocks[clocked_port->clock_vr]) {
+        if (container->clocks.locals[clocked_port->clock_vr]) {
             for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {
                 const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;
                 const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;
                 const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;
-                const char* str;
-                status = fmuGetString(fmu, &fmu_vr, 1, &str, dimension);
+                status = fmuGetString(fmu, &fmu_vr, 1, container->strings_tmp, dimension);
                 if (status != FMU_STATUS_OK)
                     return status;
-                free(container->strings[local_vr]);
-                container->strings[local_vr] = strdup(str);
+                for (unsigned int k = 0; k < dimension; k += 1) {
+                    if (fmu_string_copy(&container->strings.locals[local_vr + k], container->strings_tmp[k])) {
+                        LOGGER_ERROR("Cannot allocate memory to get the outputs.");
+                        return FMU_STATUS_ERROR;
+                    }
+                }
             } 
         }
     }
@@ -318,27 +444,32 @@ fmu_status_t fmu_get_clocked_outputs(const fmu_t* fmu) {
     /* binaries: Need to add size parameter */
     for (unsigned long i = 0; i < fmu_io->clocked_binaries.nb_out; i += 1) {
         fmu_clocked_port_t *clocked_port = &fmu_io->clocked_binaries.out[i];
-        if (container->clocks[clocked_port->clock_vr]) {
+        if (container->clocks.locals[clocked_port->clock_vr]) {
             for(unsigned long j=0; j < clocked_port->translations_list.nb; j += 1) {
                 const unsigned int fmu_vr = clocked_port->translations_list.translations[j].fmu_vr;
                 const unsigned int local_vr = clocked_port->translations_list.translations[j].vr;
                 const unsigned int dimension = clocked_port->translations_list.translations[j].dimension;
-                const uint8_t *data;
-                size_t size;
-                status = fmuGetBinary(fmu, &fmu_vr, 1, &size, &data, dimension);
+#ifdef DEBUG
+                LOGGER_DEBUG("Time %e: fmu_get_clocked_outputs('%s'): fmi3GetBinary(%u).",
+                             fmu->container->time, fmu->name, fmu_vr);
+#endif
+                status = fmuGetBinary(fmu, &fmu_vr, 1, container->binaries_size_tmp, container->binaries_tmp,
+                                      dimension);
                 if (status != FMU_STATUS_OK)
                     return status;
-                if (container->binaries[local_vr].max_size < size) {
-                    free(container->binaries[local_vr].data);
-                    container->binaries[local_vr].data = malloc(size * sizeof(*container->binaries[local_vr].data));
-                    if (! container->binaries[local_vr].data) {
-                        LOGGER_ERROR("Cannot allocate memory for get output.");
+#ifdef DEBUG
+                for (unsigned int k = 0; k < dimension; k += 1)
+                    LOGGER_DEBUG("Time %e: fmu_get_clocked_outputs('%s'): binary %u [%u]: %zu bytes at %p.",
+                                 fmu->container->time, fmu->name, fmu_vr, k, container->binaries_size_tmp[k],
+                                 (const void *)container->binaries_tmp[k]);
+#endif
+                for (unsigned int k = 0; k < dimension; k += 1) {
+                    if (fmu_binary_copy(&container->binaries.locals[local_vr + k], container->binaries_tmp[k],
+                                        container->binaries_size_tmp[k])) {
+                        LOGGER_ERROR("Cannot allocate memory to get the outputs.");
                         return FMU_STATUS_ERROR;
                     }
-                    container->binaries[local_vr].max_size = size;
                 }
-                memcpy(container->binaries[local_vr].data, data, size);
-                container->binaries[local_vr].size = size;
             }
         }
     }
@@ -349,37 +480,6 @@ fmu_status_t fmu_get_clocked_outputs(const fmu_t* fmu) {
     convert_proceed(fmu->container, fmu->conversions);
 
     return status;
-}
-
-
-static void *fmu_do_step_thread(fmu_t* fmu) {
-    container_t* container =fmu->container;
-    const logger_t *logger = &container->logger;
-
-    /* barriers_ready is set before the gate is opened: false if the threads could not all be started */
-    thread_gate_wait(&container->threads_gate);
-    if (!container->barriers_ready)
-        return NULL;
-
-    while (true) {
-        thread_barrier_wait(&container->barrier_start);   /* WAIT 1st SYNC */
-
-        fmu->status = FMU_STATUS_ERROR;
-
-        if (container->cancel)
-            break;
-
-        fmu->status = fmuDoStep(fmu, 
-                                container->time,
-                                container->next_step);
-        
-        if (fmu->status != FMU_STATUS_OK)
-            LOGGER_ERROR("Container: FMU '%s' failed doing step. %d", fmu->name, fmu->status);
-
-        thread_barrier_wait(&container->barrier_end);   /* WAIT 2nd SYNC */
-    }
-
-    return NULL;
 }
 
 
@@ -507,7 +607,7 @@ static int fmu_map_functions(fmu_t *fmu, fmu_version_t fmi_version, fmu_kind_t k
         OPT_MAP(fmi3GetAdjointDerivative);
         OPT_MAP(fmi3EnterConfigurationMode);
         OPT_MAP(fmi3ExitConfigurationMode);
-        REQ_MAP(fmi3GetIntervalDecimal);
+        OPT_MAP(fmi3GetIntervalDecimal);   /* required by the clocks that need it: see read_conf_clocks() */
         OPT_MAP(fmi3GetIntervalFraction);
         OPT_MAP(fmi3GetShiftDecimal);
         OPT_MAP(fmi3GetShiftFraction);
@@ -542,29 +642,11 @@ static int fmu_map_functions(fmu_t *fmu, fmu_version_t fmi_version, fmu_kind_t k
 #undef ME_MAP
     }
 
+    /* the logger is initialized before the FMUs are loaded */
+    if ((status == 0) && fmu->container->logger.debug)
+        trace_hook(fmu);
+
     return status;
-}
-
-
-static void fs_make_path(char* buffer, size_t len, ...) {
-	va_list params;
-	va_start(params, len);
-	const char* folder;
-	int i = 0;
-	while ((folder = va_arg(params, const char*))) {
-		if (i > 0) {
-#ifdef _WIN32
-            STRLCAT(buffer, "\\", len);
-#else
-            STRLCAT(buffer, "/", len);
-#endif
-		}
-        STRLCAT(buffer, folder, len);
-		i += 1;
-	}
-	va_end(params);
-
-	return;
 }
 
 
@@ -573,7 +655,7 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
                             fmu_kind_t kind) {
     const logger_t *logger = &container->logger;
 
-    LOGGER_DEBUG("FMU#%d: loading '%s" FMU_BIN_SUFFIXE "' from directory '%s' (FMI-%d, %s)",
+    LOGGER_DEBUG("FMU #%d: loading '%s" FMU_BIN_SUFFIXE "' from the directory '%s' (FMI-%d, %s).",
                  i, identifier, directory, fmi_version, (kind == FMU_KIND_ME) ? "ME" : "CS");
 
     fmu_t *fmu = &container->fmu[i];
@@ -588,6 +670,9 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
     fmu->kind = kind;
     fmu->reset_trigger = -1; /* read with the I/O of the FMU */
     fmu->reset_pending = false;
+    fmu->has_configuration_mode = false; /* read after the load of the FMU */
+    fmu->in_configuration_mode = false;
+    fmu->configured = false;
     fmu->component = NULL;  /* will be set by fmuInstantiateCoSimulation/ModelExchange() */
 
 #define INIT_FMU_DATA(variable, fmi_type, c_type)       \
@@ -601,61 +686,68 @@ int fmu_load_from_directory(container_t *container, int i, const char *directory
 #undef INIT_FMU_DATA
 
     char library_filename[FMU_PATH_MAX_LEN];
+    char resources[FMU_PATH_MAX_LEN];
     library_filename[0] = '\0';
+    resources[0] = '\0';
+    if (path_join(resources, FMU_PATH_MAX_LEN, directory, "resources", NULL)) {
+        LOGGER_ERROR("Path of the resources of '%s' is too long.", name);
+        return -1;
+    }
     switch(fmi_version) {
         case 2:
-           STRLCPY(fmu->resource_dir, "file:///", FMU_PATH_MAX_LEN);
-           fs_make_path(library_filename, FMU_PATH_MAX_LEN, directory, "binaries", FMU2_BINDIR, identifier, NULL);
+            /* FMI-2: fmuResourceLocation is a URI (RFC 3986) */
+            if (path_join(library_filename, FMU_PATH_MAX_LEN, directory, "binaries", FMU2_BINDIR, identifier, NULL) ||
+                path_to_uri(resources, fmu->resource_dir, FMU_PATH_MAX_LEN)) {
+                LOGGER_ERROR("Path of the files of '%s' is too long.", name);
+                return -1;
+            }
             break;
         case 3:
+            /* FMI-3: resourcePath is a file path with a trailing file separator, NULL without resources folder */
+            if (path_join(library_filename, FMU_PATH_MAX_LEN, directory, "binaries", FMU3_BINDIR, identifier, NULL)) {
+                LOGGER_ERROR("Path of the files of '%s' is too long.", name);
+                return -1;
+            }
             fmu->resource_dir[0] = '\0';
-            fs_make_path(library_filename, FMU_PATH_MAX_LEN, directory, "binaries", FMU3_BINDIR, identifier, NULL);
+            if (path_is_directory(resources) && path_join(fmu->resource_dir, FMU_PATH_MAX_LEN, resources, "", NULL)) {
+                LOGGER_ERROR("Path of the resources of '%s' is too long.", name);
+                return -1;
+            }
             break;
         default:
-            LOGGER_ERROR("Unsupported FMI-%d version.", fmi_version);
+            LOGGER_ERROR("Unsupported version FMI-%d.", fmi_version);
             return -1;
     }
     STRLCAT(library_filename, FMU_BIN_SUFFIXE, FMU_PATH_MAX_LEN);
- 	fs_make_path(fmu->resource_dir, FMU_PATH_MAX_LEN, directory, "resources", NULL);
 
     fmu->library = library_load(logger, library_filename);
     if (!fmu->library)
         return -2;
     
     if (fmu_map_functions(fmu, fmi_version, kind)) {
-        LOGGER_ERROR("missing API in %s", library_filename);
+        LOGGER_ERROR("Missing API in '%s'.", library_filename);
         return -3;
     }
 
     fmu->support_event = support_event;
-    fmu->need_event_udpate = false;
+    fmu->need_event_update = false;
 
     if (container->profiling)
         fmu->profile = profile_new(logger);
     else
         fmu->profile = NULL;
 
-    fmu->thread = NULL;
-
     return 0;
-}
-
-
-int fmu_launch_thread(fmu_t *fmu) {
-    const logger_t *logger = &fmu->container->logger;
-    LOGGER_DEBUG("FMU '%s' thread launched.", fmu->name);
-    fmu->thread = thread_new((thread_function_t)fmu_do_step_thread, fmu);
-
-    return fmu->thread ? 0 : -1;
 }
 
 
 void fmu_unload(fmu_t *fmu) {
     const logger_t *logger = &fmu->container->logger;
-    LOGGER_DEBUG("Unload FMU %s", fmu->name);
+    LOGGER_DEBUG("Unloading FMU '%s'.", fmu->name);
+    trace_unhook(fmu);
     /* and finally unload the library */
     if (library_unload(fmu->library)) {
-        LOGGER_ERROR("Cannot unload library for FMU '%s'.", fmu->name);
+        LOGGER_ERROR("Cannot unload the library of FMU '%s'.", fmu->name);
     }
     free(fmu->guid);
     free(fmu->name);
@@ -672,13 +764,13 @@ void fmu_unload(fmu_t *fmu) {
 
 /* Free a clocked port list: the per-entry translations arrays, then the
    array of port descriptors itself */
-#define FREE_CLOCKED_DATA(variable, fmi_type, c_type) {                             \
-    for (unsigned long _i = 0; _i < fmu->fmu_io.clocked_ ## variable .nb_in; _i++)  \
-        free(fmu->fmu_io.clocked_ ## variable .in[_i].translations_list.translations);\
-    free(fmu->fmu_io.clocked_ ## variable .in);                                     \
-    for (unsigned long _i = 0; _i < fmu->fmu_io.clocked_ ## variable .nb_out; _i++) \
-        free(fmu->fmu_io.clocked_ ## variable .out[_i].translations_list.translations);\
-    free(fmu->fmu_io.clocked_ ## variable .out);                                    \
+#define FREE_CLOCKED_DATA(variable, fmi_type, c_type) {                                 \
+    for (unsigned long _i = 0; _i < fmu->fmu_io.clocked_ ## variable .nb_in; _i++)      \
+        free(fmu->fmu_io.clocked_ ## variable .in[_i].translations_list.translations);  \
+    free(fmu->fmu_io.clocked_ ## variable .in);                                         \
+    for (unsigned long _i = 0; _i < fmu->fmu_io.clocked_ ## variable .nb_out; _i++)     \
+        free(fmu->fmu_io.clocked_ ## variable .out[_i].translations_list.translations); \
+    free(fmu->fmu_io.clocked_ ## variable .out);                                        \
 }
 
     FOR_ALL_NUMERIC_TYPES(FREE_FMU_DATA)
@@ -714,13 +806,13 @@ fmu_status_t fmuGet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     if (fmu->fmi_version == FMU_2) {                                                                                \
         fmi2Status status2 = fmu->fmi_functions.version_2. fmi2_function (fmu->component, vr, nvr, value);          \
         if (status2 != fmi2OK) {                                                                                    \
-            LOGGER_ERROR("%s: fmuGet" #fmi_type " status=%d", fmu->name, status2);                                  \
+            LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " failed (status %d).", fmu->name, status2);                  \
             status = FMU_STATUS_ERROR;                                                                              \
         }                                                                                                           \
     } else {                                                                                                        \
         fmi3Status status3 = fmu->fmi_functions.version_3. fmi3_function (fmu->component, vr, nvr, value, nvalues); \
         if (status3 != fmi3OK) {                                                                                    \
-            LOGGER_ERROR("%s: fmuGet" #fmi_type " status=%d", fmu->name, status3);                                  \
+            LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " failed (status %d).", fmu->name, status3);                  \
             status = FMU_STATUS_ERROR;                                                                              \
         }                                                                                                           \
     }                                                                                                               \
@@ -735,12 +827,12 @@ fmu_status_t fmuGet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     fmu_status_t status = FMU_STATUS_OK;                                                                            \
                                                                                                                     \
     if (fmu->fmi_version == FMU_2) {                                                                                \
-        LOGGER_ERROR("%s: fmuGet" #fmi_type " not supported.", fmu->name);                                          \
+        LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " is not supported.", fmu->name);                                 \
         status = FMU_STATUS_ERROR;                                                                                  \
     } else {                                                                                                        \
         fmi3Status status3 = fmu->fmi_functions.version_3. fmi3_function (fmu->component, vr, nvr, value, nvalues); \
         if (status3 != fmi3OK) {                                                                                    \
-            LOGGER_ERROR("%s: fmuGet" #fmi_type " status=%d", fmu->name, status3);                                  \
+            LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " failed (status %d).", fmu->name, status3);                  \
             status = FMU_STATUS_ERROR;                                                                              \
         }                                                                                                           \
     }                                                                                                               \
@@ -758,11 +850,11 @@ fmu_status_t fmuGet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     if (fmu->fmi_version == FMU_2) {                                                                                \
         fmi2Status status2 = fmu->fmi_functions.version_2. fmi2_function (fmu->component, vr, nvr, value);          \
         if (status2 != fmi2OK) {                                                                                    \
-            LOGGER_ERROR("%s: fmuGet" #fmi_type " status=%d", fmu->name, status2);                                  \
+            LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " failed (status %d).", fmu->name, status2);                  \
             status = FMU_STATUS_ERROR;                                                                              \
         }                                                                                                           \
     } else {                                                                                                        \
-        LOGGER_ERROR("%s: fmuGet" #fmi_type " not supported.", fmu->name);                                          \
+        LOGGER_ERROR("FMU '%s': fmuGet" #fmi_type " is not supported.", fmu->name);                                 \
         status = FMU_STATUS_ERROR;                                                                                  \
     }                                                                                                               \
                                                                                                                     \
@@ -796,12 +888,12 @@ fmu_status_t fmuGetBinary(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, siz
     fmu_status_t status = FMU_STATUS_OK;
 
     if (fmu->fmi_version == FMU_2) {
-        LOGGER_ERROR("%s: fmuGetBinary not supported.", fmu->name);
+        LOGGER_ERROR("FMU '%s': fmuGetBinary is not supported.", fmu->name);
         status = FMU_STATUS_ERROR;
     } else {
         fmi3Status status3 = fmu->fmi_functions.version_3.fmi3GetBinary(fmu->component, vr, nvr, size, value, nvalues);
         if (status3 != fmi3OK) {
-            LOGGER_ERROR("%s: fmuGetBinary status=%d", fmu->name, status3);
+            LOGGER_ERROR("FMU '%s': fmuGetBinary failed (status %d).", fmu->name, status3);
             status = FMU_STATUS_ERROR;
         }
     }
@@ -814,12 +906,12 @@ fmu_status_t fmuGetClock(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, bool
     fmu_status_t status = FMU_STATUS_OK;
 
     if (fmu->fmi_version == FMU_2) {
-        LOGGER_ERROR("%s: fmuGetClock not supported.", fmu->name);
+        LOGGER_ERROR("FMU '%s': fmuGetClock is not supported.", fmu->name);
         status = FMU_STATUS_ERROR;
     } else {
         fmi3Status status3 = fmu->fmi_functions.version_3.fmi3GetClock(fmu->component, vr, nvr, value);
         if (status3 != fmi3OK) {
-            LOGGER_ERROR("%s: fmuGetClock status=%d", fmu->name, status3);
+            LOGGER_ERROR("FMU '%s': fmuGetClock failed (status %d).", fmu->name, status3);
             status = FMU_STATUS_ERROR;
         }
     }
@@ -835,13 +927,13 @@ fmu_status_t fmuSet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     if (fmu->fmi_version == FMU_2) {                                                                                        \
         fmi2Status status2 = fmu->fmi_functions.version_2. fmi2_function (fmu->component, vr, nvr, value);                  \
         if (status2 != fmi2OK) {                                                                                            \
-            LOGGER_ERROR("%s: fmuSet" #fmi_type " status=%d", fmu->name, status2);                                          \
+            LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " failed (status %d).", fmu->name, status2);                          \
             status = FMU_STATUS_ERROR;                                                                                      \
         }                                                                                                                   \
     } else {                                                                                                                \
         fmi3Status status3 = fmu->fmi_functions.version_3. fmi3_function (fmu->component, vr, nvr, value, nvalues);         \
         if (status3 != fmi3OK) {                                                                                            \
-            LOGGER_ERROR("%s: fmuSet" #fmi_type " status=%d", fmu->name, status3);                                          \
+            LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " failed (status %d).", fmu->name, status3);                          \
             status = FMU_STATUS_ERROR;                                                                                      \
         }                                                                                                                   \
     }                                                                                                                       \
@@ -856,12 +948,12 @@ fmu_status_t fmuSet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     fmu_status_t status = FMU_STATUS_OK;                                                                                    \
                                                                                                                             \
     if (fmu->fmi_version == FMU_2) {                                                                                        \
-        LOGGER_ERROR("%s: fmuSet" #fmi_type " not supported.", fmu->name);                                                  \
+        LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " is not supported.", fmu->name);                                         \
         status = FMU_STATUS_ERROR;                                                                                          \
     } else {                                                                                                                \
         fmi3Status status3 = fmu->fmi_functions.version_3. fmi3_function (fmu->component, vr, nvr, value, nvalues);         \
         if (status3 != fmi3OK) {                                                                                            \
-            LOGGER_ERROR("%s: fmuSet" #fmi_type " tatus=%d", fmu->name, status3);                                           \
+            LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " failed (status %d).", fmu->name, status3);                          \
             status = FMU_STATUS_ERROR;                                                                                      \
         }                                                                                                                   \
     }                                                                                                                       \
@@ -879,11 +971,11 @@ fmu_status_t fmuSet ## fmi_type(const fmu_t *fmu, const fmu_vr_t vr[], size_t nv
     if (fmu->fmi_version == FMU_2) {                                                                                        \
         fmi2Status status2 = fmu->fmi_functions.version_2. fmi2_function (fmu->component, vr, nvr, value);                  \
         if (status2 != fmi2OK) {                                                                                            \
-            LOGGER_ERROR("%s: fmuSet" #fmi_type " status=%d", fmu->name, status2);                                          \
+            LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " failed (status %d).", fmu->name, status2);                          \
             status = FMU_STATUS_ERROR;                                                                                      \
         }                                                                                                                   \
     } else {                                                                                                                \
-        LOGGER_ERROR("%s: fmuSet" #fmi_type " not supported.", fmu->name);                                                  \
+        LOGGER_ERROR("FMU '%s': fmuSet" #fmi_type " is not supported.", fmu->name);                                         \
         status = FMU_STATUS_ERROR;                                                                                          \
     }                                                                                                                       \
                                                                                                                             \
@@ -916,12 +1008,12 @@ fmu_status_t fmuSetBinary(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, con
     fmu_status_t status = FMU_STATUS_OK;
 
     if (fmu->fmi_version == FMU_2) {
-        LOGGER_ERROR("%s: fmuSetBinary not supported.", fmu->name);
+        LOGGER_ERROR("FMU '%s': fmuSetBinary is not supported.", fmu->name);
         status = FMU_STATUS_ERROR;
     } else {
         fmi3Status status3 = fmu->fmi_functions.version_3.fmi3SetBinary(fmu->component, vr, nvr, size, value, nvalues);
         if (status3 != fmi3OK) {
-            LOGGER_ERROR("%s: fmuSetBinary status=%d", fmu->name, status3);
+            LOGGER_ERROR("FMU '%s': fmuSetBinary failed (status %d).", fmu->name, status3);
             status = FMU_STATUS_ERROR;
         }
     }
@@ -935,16 +1027,16 @@ fmu_status_t fmuSetClock(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, cons
 
 #ifdef DEBUG
     for (size_t i = 0; i < nvr; i += 1)
-        LOGGER_DEBUG("[DEBUG] time=%e | fmuSetClock(fmu=%s, vr=%u, value=%d)", fmu->container->time, fmu->name, vr[i],
+        LOGGER_DEBUG("Time %e: fmuSetClock('%s', %u, %d).", fmu->container->time, fmu->name, vr[i],
                      value[i]);
 #endif
     if (fmu->fmi_version == FMU_2) {
-        LOGGER_ERROR("%s: fmuSetClock not supported.", fmu->name);
+        LOGGER_ERROR("FMU '%s': fmuSetClock is not supported.", fmu->name);
         status = FMU_STATUS_ERROR;
     } else {
         fmi3Status status3 = fmu->fmi_functions.version_3.fmi3SetClock(fmu->component, vr, nvr, value);
         if (status3 != fmi3OK) {
-            LOGGER_ERROR("%s: fmuSetClock status=%d", fmu->name, status3);
+            LOGGER_ERROR("FMU '%s': fmuSetClock failed (status %d).", fmu->name, status3);
             status = FMU_STATUS_ERROR;
         }
     }
@@ -956,11 +1048,12 @@ fmu_status_t fmuSetClock(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, cons
    stored in the FMU and consumed later by container_bound_next_step(). */
 fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate) {
     const logger_t *logger = &fmu->container->logger;
-    fmi3Boolean terminateSimulation;
-    fmi3Boolean nominalsOfContinuousStatesChanged;
-    fmi3Boolean valuesOfContinuousStatesChanged;
-    fmi3Boolean nextEventTimeDefined;
-    fmi3Float64 nextEventTime;
+    /* Initialized: an FMU that does not set them (it should) must not terminate the simulation by chance. */
+    fmi3Boolean terminateSimulation = fmi3False;
+    fmi3Boolean nominalsOfContinuousStatesChanged = fmi3False;
+    fmi3Boolean valuesOfContinuousStatesChanged = fmi3False;
+    fmi3Boolean nextEventTimeDefined = fmi3False;
+    fmi3Float64 nextEventTime = 0.0;
     fmi3Status status;
 
     *discreteStatesNeedUpdate = false;
@@ -969,18 +1062,18 @@ fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate)
     if ((fmu->kind == FMU_KIND_CS) && (! fmu->support_event))
         return FMU_STATUS_OK;
 
-    /* Only ME is supported in FMI-2.0, where the function is named differently. */
+    /* Only ME is supported in FMI-2, where the function is named differently. */
     if ((fmu->kind == FMU_KIND_ME) && (fmu->fmi_version == 2)) {
-        fmi2EventInfo info;
+        fmi2EventInfo info = { fmi2False, fmi2False, fmi2False, fmi2False, fmi2False, 0.0 };
         fmi2Status status2 = fmu->fmi_functions.version_2.fmi2NewDiscreteStates(fmu->component, &info);
 
         if (status2 != fmi2OK) {
-            LOGGER_ERROR("Cannot update discrete states for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot update discrete states for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
         if (info.terminateSimulation) {
-            LOGGER_WARNING("FMU '%s' requested to stop simulation.", fmu->name);
-            return FMU_STATUS_ERROR;
+            LOGGER_WARNING("FMU '%s' requested to stop the simulation.", fmu->name);
+            fmu->container->terminate_requested = true;
         }
 
         *discreteStatesNeedUpdate = info.newDiscreteStatesNeeded ? true : false;
@@ -992,7 +1085,7 @@ fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate)
     }
 
 #ifdef DEBUG
-    LOGGER_DEBUG("[DEBUG] time=%e | fmi3UpdateDiscreteStates(%s)", fmu->container->time, fmu->name);
+    LOGGER_DEBUG("Time %e: fmi3UpdateDiscreteStates('%s').", fmu->container->time, fmu->name);
 #endif
     status = fmu->fmi_functions.version_3.fmi3UpdateDiscreteStates(fmu->component,
             discreteStatesNeedUpdate,
@@ -1003,18 +1096,18 @@ fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate)
             &nextEventTime);
 
 #ifdef DEBUG
-    LOGGER_DEBUG("[DEBUG] time=%e | fmuUpdateDiscreteStates(%s): discreteStatesNeedUpdate=%d, terminateSimulation=%d, nominalsOfContinuousStatesChanged=%d, valuesOfContinuousStatesChanged=%d nextEventTimeDefined=%d", 
+    LOGGER_DEBUG("Time %e: fmuUpdateDiscreteStates('%s'): discreteStatesNeedUpdate=%d, terminateSimulation=%d, nominalsOfContinuousStatesChanged=%d, valuesOfContinuousStatesChanged=%d, nextEventTimeDefined=%d.", 
         fmu->container->time, fmu->name,
         *discreteStatesNeedUpdate, terminateSimulation, nominalsOfContinuousStatesChanged, valuesOfContinuousStatesChanged, nextEventTimeDefined);
 #endif
     if (status != fmi3OK) {
-        LOGGER_ERROR("Cannot update discrete states for '%s'", fmu->name);
+        LOGGER_ERROR("Cannot update discrete states for '%s'.", fmu->name);
         return FMU_STATUS_ERROR;
     }
 
     if (terminateSimulation) {
-        LOGGER_WARNING("FMU '%s' requested to stop simulation.", fmu->name);
-        return FMU_STATUS_ERROR;
+        LOGGER_WARNING("FMU '%s' requested to stop the simulation.", fmu->name);
+        fmu->container->terminate_requested = true;
     }
 
     fmu->have_next_event_time = nextEventTimeDefined ? true : false;
@@ -1029,20 +1122,20 @@ fmu_status_t fmuUpdateDiscreteStates(fmu_t *fmu, bool *discreteStatesNeedUpdate)
                        M O D E L   E X C H A N G E
 ----------------------------------------------------------------------------*/
 
-/* Thin FMI-2/3 dispatchers used by the ME solver in solver.c. */
+/* Thin FMI-2/FMI-3 dispatchers used by the ME solver in solver.c. */
 
 fmu_status_t fmuSetTime(fmu_t *fmu, double t) {
     const logger_t *logger = &fmu->container->logger;
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2SetTime(fmu->component, t);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot set time for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot set time for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3SetTime(fmu->component, t);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot set time for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot set time for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1058,13 +1151,13 @@ fmu_status_t fmuSetContinuousStates(fmu_t *fmu, const double *x, size_t nx) {
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2SetContinuousStates(fmu->component, x, nx);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot set continuous states for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot set continuous states for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3SetContinuousStates(fmu->component, x, nx);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot set continuous states for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot set continuous states for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1081,13 +1174,13 @@ fmu_status_t fmuGetContinuousStates(fmu_t *fmu, double *x, size_t nx) {
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2GetContinuousStates(fmu->component, x, nx);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot get continuous states for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get continuous states for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3GetContinuousStates(fmu->component, x, nx);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot get continuous states for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get continuous states for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1104,13 +1197,13 @@ fmu_status_t fmuGetContinuousStateDerivatives(fmu_t *fmu, double *dx, size_t nx)
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2GetDerivatives(fmu->component, dx, nx);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot get continuous state derivatives for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get continuous state derivatives for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3GetContinuousStateDerivatives(fmu->component, dx, nx);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot get continuous state derivatives for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get continuous state derivatives for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1126,13 +1219,13 @@ fmu_status_t fmuGetEventIndicators(fmu_t *fmu, double *z, size_t nz) {
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2GetEventIndicators(fmu->component, z, nz);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot get event indicators for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get event indicators for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3GetEventIndicators(fmu->component, z, nz);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot get event indicators for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot get event indicators for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1151,7 +1244,7 @@ fmu_status_t fmuCompletedIntegratorStep(fmu_t *fmu, bool *enter_event_mode) {
             fmu->component, fmi2True, &enter, &terminate);
 
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot complete integrator step for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot complete integrator step for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
 
@@ -1170,7 +1263,7 @@ fmu_status_t fmuCompletedIntegratorStep(fmu_t *fmu, bool *enter_event_mode) {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3CompletedIntegratorStep(
             fmu->component, fmi3True, &enter, &terminate);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot complete integrator step for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot complete integrator step for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         } 
     
@@ -1190,13 +1283,13 @@ fmu_status_t fmuEnterContinuousTimeMode(fmu_t *fmu) {
     if (fmu->fmi_version == 2) {
         fmi2Status status = fmu->fmi_functions.version_2.fmi2EnterContinuousTimeMode(fmu->component);
         if (status != fmi2OK) {
-            LOGGER_ERROR("Cannot enter continuous time mode for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot enter Continuous Time Mode for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     } else {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3EnterContinuousTimeMode(fmu->component);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot enter continuous time mode for '%s'", fmu->name);
+            LOGGER_ERROR("Cannot enter Continuous Time Mode for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1215,7 +1308,7 @@ fmu_status_t fmuDoStep(fmu_t *fmu,
     const logger_t *logger = &fmu->container->logger;
     fmu_status_t status = FMU_STATUS_ERROR;
 
-    fmu->need_event_udpate = false;
+    fmu->need_event_update = false;
 
     if (fmu->profile)
         profile_tic(fmu->profile);
@@ -1228,6 +1321,15 @@ fmu_status_t fmuDoStep(fmu_t *fmu,
                                                           fmi2True); /* noSetFMUStatePriorToCurrentPoint */
         if ((status2 == fmi2OK) || (status2 == fmi2Warning))
             status = FMU_STATUS_OK;
+        else if (status2 == fmi2Discard) {
+            /* FMI-2: an FMU that asks to terminate the simulation discards its step and tells it by fmi2Terminated. */
+            fmi2Boolean terminated = fmi2False;
+            if ((fmuGetBooleanStatus(fmu, fmi2Terminated, &terminated) == FMU_STATUS_OK) && terminated) {
+                LOGGER_WARNING("FMU '%s' requested to end the simulation.", fmu->name);
+                fmu->container->terminate_requested = true;
+                status = FMU_STATUS_OK;
+            }
+        }
     } else {
         fmi3Status status3;
         fmi3Boolean terminateSimulation = false;
@@ -1237,26 +1339,26 @@ fmu_status_t fmuDoStep(fmu_t *fmu,
                                                           currentCommunicationPoint,
                                                           communicationStepSize,
                                                           fmi3True, /* noSetFMUStatePriorToCurrentPoint */
-                                                          &fmu->need_event_udpate, 
+                                                          &fmu->need_event_update, 
                                                           &terminateSimulation, 
                                                           &earlyReturn, 
                                                           &lastSuccessfulTime);
+        if ((status3 == fmi3OK) || (status3 == fmi3Warning))
+            status = FMU_STATUS_OK;
+
         if (terminateSimulation) {
             LOGGER_WARNING("FMU '%s' requested to end the simulation.", fmu->name);
-            status = FMU_STATUS_ERROR;
+            fmu->container->terminate_requested = true;
         }
 
         if (earlyReturn) {
             LOGGER_ERROR("FMU '%s' made an early return which is not supported.", fmu->name);
             status = FMU_STATUS_ERROR;
         }
-            
-        if ((status3 == fmi3OK) || (status3 == fmi3Warning))
-            status = FMU_STATUS_OK;
     }
       
     if (fmu->profile) {
-        fmu->container->reals64[fmu->index+1] = profile_toc(fmu->profile, currentCommunicationPoint+communicationStepSize);
+        fmu->container->reals64.locals[fmu->index+1] = profile_toc(fmu->profile, currentCommunicationPoint+communicationStepSize);
     }
 
     return status;
@@ -1314,7 +1416,7 @@ fmu_status_t fmuSetupExperiment(const fmu_t *fmu, double start_time) {
         if ((status2 == fmi2OK) || (status2 == fmi2Warning))
             status = FMU_STATUS_OK;
     } else {
-        /* No such API in FMI-3.0 */
+        /* No such API in FMI-3 */
         status = FMU_STATUS_OK;
     }
 
@@ -1347,7 +1449,7 @@ fmu_status_t fmuInstantiateCoSimulation(fmu_t *fmu, const char *instanceName) {
         fmu->component = fmu->fmi_functions.version_3.fmi3InstantiateCoSimulation(
             instanceName,
             fmu->guid,
-            fmu->resource_dir,
+            fmu->resource_dir[0] ? fmu->resource_dir : NULL,
             fmi3False,  /* visible */
             fmu->container->logger.debug,
             (fmu->support_event)?fmi3True:fmi3False, /* eventModeUsed */
@@ -1381,7 +1483,7 @@ fmu_status_t fmuInstantiateModelExchange(fmu_t *fmu, const char *instanceName) {
         fmu->component = fmu->fmi_functions.version_3.fmi3InstantiateModelExchange(
             instanceName,
             fmu->guid,
-            fmu->resource_dir,
+            fmu->resource_dir[0] ? fmu->resource_dir : NULL,
             fmi3False,  /* visible */
             fmu->container->logger.debug,
             fmu,        /* fmi3InstanceEnvironment */
@@ -1406,6 +1508,40 @@ void fmuFreeInstance(const fmu_t *fmu) {
 }
 
 
+fmu_status_t fmuEnterConfigurationMode(fmu_t *fmu) {
+    if (fmu->fmi_version != 3 || !fmu->fmi_functions.version_3.fmi3EnterConfigurationMode)
+        return FMU_STATUS_ERROR;
+    if (fmu->fmi_functions.version_3.fmi3EnterConfigurationMode(fmu->component) != fmi3OK)
+        return FMU_STATUS_ERROR;
+    fmu->in_configuration_mode = true;
+    return FMU_STATUS_OK;
+}
+
+
+fmu_status_t fmuExitConfigurationMode(fmu_t *fmu) {
+    if (fmu->fmi_version != 3 || !fmu->fmi_functions.version_3.fmi3ExitConfigurationMode)
+        return FMU_STATUS_ERROR;
+    fmu->in_configuration_mode = false;
+    if (fmu->fmi_functions.version_3.fmi3ExitConfigurationMode(fmu->component) != fmi3OK)
+        return FMU_STATUS_ERROR;
+    fmu->configured = true;
+    return FMU_STATUS_OK;
+}
+
+
+#define DEFINE_START_RESET(variable, fmi_type, c_type)                                          \
+int fmu_start_reset_ ## variable(const fmu_t *fmu, fmu_vr_t vr) {                               \
+    for (unsigned long i = 0; i < fmu->fmu_io.start_ ## variable.nb; i += 1) {                  \
+        if (fmu->fmu_io.start_ ## variable.start_values[i].vr == vr)                            \
+            return fmu->fmu_io.start_ ## variable.start_values[i].reset;                        \
+    }                                                                                           \
+    return -1;                                                                                  \
+}
+FOR_ALL_NUMERIC_TYPES(DEFINE_START_RESET)
+DEFINE_START_RESET(strings, String, const char *)
+#undef DEFINE_START_RESET
+
+
 fmu_status_t fmuTerminate(const fmu_t *fmu) {
     fmu_status_t status = FMU_STATUS_ERROR;
 
@@ -1418,6 +1554,27 @@ fmu_status_t fmuTerminate(const fmu_t *fmu) {
         if (status3 == fmi3OK)
             status = FMU_STATUS_OK;
     } 
+    return status;
+}
+
+
+/* Debug mode of the FMU, all categories: nothing to do if it is not instantiated or does not export the function. */
+fmu_status_t fmuSetDebugLogging(const fmu_t *fmu, bool on) {
+    fmu_status_t status = FMU_STATUS_OK;
+
+    if (!fmu->component)
+        return status;
+    if (fmu->fmi_version == 2) {
+        if (fmu->fmi_functions.version_2.fmi2SetDebugLogging &&
+            (fmu->fmi_functions.version_2.fmi2SetDebugLogging(fmu->component, on ? fmi2True : fmi2False, 0, NULL)
+             != fmi2OK))
+            status = FMU_STATUS_ERROR;
+    } else {
+        if (fmu->fmi_functions.version_3.fmi3SetDebugLogging &&
+            (fmu->fmi_functions.version_3.fmi3SetDebugLogging(fmu->component, on ? fmi3True : fmi3False, 0, NULL)
+             != fmi3OK))
+            status = FMU_STATUS_ERROR;
+    }
     return status;
 }
 
@@ -1471,7 +1628,7 @@ fmu_status_t fmuEnterEventMode(const fmu_t *fmu) {
             : (fmu->fmi_functions.version_3.fmi3EnterEventMode(fmu->component) == fmi3OK);
 
         if (! ok) {
-            LOGGER_ERROR("Cannot enter in Event mode for fmu %s", fmu->name);
+            LOGGER_ERROR("Cannot enter Event Mode for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
         return FMU_STATUS_OK;
@@ -1480,7 +1637,7 @@ fmu_status_t fmuEnterEventMode(const fmu_t *fmu) {
     if (fmu->support_event) {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3EnterEventMode(fmu->component);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot enter in Event mode for fmu %s", fmu->name);
+            LOGGER_ERROR("Cannot enter Event Mode for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1494,7 +1651,7 @@ fmu_status_t fmuEnterStepMode(const fmu_t *fmu) {
     if (fmu->support_event) {
         fmi3Status status = fmu->fmi_functions.version_3.fmi3EnterStepMode(fmu->component);
         if (status != fmi3OK) {
-            LOGGER_ERROR("Cannot enter step mode for %s", fmu->name);
+            LOGGER_ERROR("Cannot enter Step Mode for '%s'.", fmu->name);
             return FMU_STATUS_ERROR;
         }
     }
@@ -1506,13 +1663,36 @@ fmu_status_t fmuEnterStepMode(const fmu_t *fmu) {
 fmu_status_t fmuGetIntervalDecimal(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, 
                                    double *interval, int *qualifier) {
     const logger_t *logger = &fmu->container->logger;
+    if (! fmu->fmi_functions.version_3.fmi3GetIntervalDecimal) {
+        LOGGER_ERROR("FMU '%s' does not export fmi3GetIntervalDecimal.", fmu->name);
+        return FMU_STATUS_ERROR;
+    }
     fmi3Status status = fmu->fmi_functions.version_3.fmi3GetIntervalDecimal(fmu->component,
         vr, nvr, interval, (fmi3IntervalQualifier *)qualifier);
 
     if (status != fmi3OK) {
-        LOGGER_ERROR("Cannot GetIntervalDecimal for FMU  '%s'", fmu->name);
+        LOGGER_ERROR("Cannot GetIntervalDecimal for FMU '%s'.", fmu->name);
         return FMU_STATUS_ERROR;
     }
     
+    return FMU_STATUS_OK;
+}
+
+
+fmu_status_t fmuGetShiftDecimal(const fmu_t *fmu, const fmu_vr_t vr[], size_t nvr, double *shift) {
+    const logger_t *logger = &fmu->container->logger;
+
+    if (! fmu->fmi_functions.version_3.fmi3GetShiftDecimal) {
+        LOGGER_DEBUG("FMU '%s' has no fmi3GetShiftDecimal: no shift.", fmu->name);
+        for (size_t i = 0; i < nvr; i += 1)
+            shift[i] = 0.0;
+        return FMU_STATUS_OK;
+    }
+
+    if (fmu->fmi_functions.version_3.fmi3GetShiftDecimal(fmu->component, vr, nvr, shift) != fmi3OK) {
+        LOGGER_ERROR("Cannot GetShiftDecimal for FMU '%s'.", fmu->name);
+        return FMU_STATUS_ERROR;
+    }
+
     return FMU_STATUS_OK;
 }

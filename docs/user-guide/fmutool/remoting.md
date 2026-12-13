@@ -17,7 +17,19 @@ the user mix bitness between fmi-importer and the DLL contained into the FMU.
 
 ## Limitation
 
-Currently, only Co-simulation mode for FMI 2.0 is supported.
+Currently, only Co-simulation mode for FMI-2 is supported.
+
+The client and server binaries of the remoting (`client_sm.dll`, `server_sm.exe`) are Windows binaries, in
+`resources/win32` and `resources/win64`. They come:
+
+- with a **released package** of the toolbox (PyPI), which ships both bitnesses: nothing to do;
+- from a **build on Windows**, for a development install (a clone of the repository): the CMake presets `win64` and
+  `win32`, see [Compile C Components](../../installation.md#step-3-compile-c-components). A clone built on Linux or
+  macOS has none of them.
+
+When one of them is missing, the operation fails and names the binary and its preset (`Cannot add the remoting
+client: '…/win64/client_sm.dll' is missing. Build it on Windows (CMake preset 'win64'), or install a released package
+of the toolbox, which ships it.`); the FMU is left unchanged: it is never saved without its remoting.
 
 
 ## Available configurations
@@ -36,7 +48,7 @@ Current implementation relies on Shared Memory and Semaphore. It is available on
 Primary OS is Windows.
 
 This version supports:
-   - ONLY FMI 2.0, ONLY for co-simulation mode
+   - ONLY FMI-2, ONLY for co-simulation mode
    - Strings are NOT supported
 
 ### Sequence Diagram
@@ -47,37 +59,61 @@ sequenceDiagram
     participant client as client.dll
     participant server as server.exe
     participant dll as model.dll
-    Note over importer,dll: Initialization
-    importer->>client: fmi2Initialize
+    Note over importer,dll: Instantiation
+    importer->>+client: fmi2Instantiate
     client->>+server: spawn
-    server->>-client: acknowledge
-    client->>server:RPC_fmi2Initialize
+    server->>-client: ready
+    client->>server: RPC_fmi2Instantiate
     server->>dll: load
-    server->>+dll: fmi2Initialize
-    dll->>-server: fmi2Component (server_t *)
+    server->>+dll: fmi2Instantiate (CoSimulation)
+    dll->>-server: fmi2Component
     server->>client: status
-    client->>importer: fmi2Component (client_t*)
-    Note over importer,dll: Main loop until fmi2FreeInstance
-    importer->>+client: fmi2SetXXX
+    client->>-importer: fmi2Component (client_t *)
+    Note over importer,dll: Initialization
+    importer->>+client: fmi2SetupExperiment
+    client->>server: RPC_fmi2SetupExperiment
+    server->>dll: fmi2SetupExperiment
+    server->>client: status
     client->>-importer: status
-    importer->>+client: fmi2GetXXX
-    client->>-importer: values
-    importer->>client: fmi2DoStep
-    client->>server: values
-    client->>server: RPC_fmi2DoStep
-    server->>+dll: fmiSetXXX
-    server->>+dll: fmi2DoStep
-    dll->>-server: status
-    server->>+dll: fmiGetXXX
+    importer->>+client: fmi2SetXXX
+    client->>-importer: status (values cached by the client)
+    importer->>+client: fmi2EnterInitializationMode
+    client->>server: values set by the importer
+    client->>server: RPC_fmi2EnterInitializationMode
+    server->>dll: fmi2EnterInitializationMode
+    server->>dll: fmi2SetXXX (changed values)
+    server->>dll: fmi2GetXXX (all values)
     server->>client: values
     server->>client: status
-    client->>importer: status
+    client->>-importer: status
+    importer->>+client: fmi2ExitInitializationMode
+    client->>server: RPC_fmi2ExitInitializationMode
+    server->>dll: fmi2ExitInitializationMode
+    server->>client: status
+    client->>-importer: status
+    Note over importer,dll: Main loop until fmi2FreeInstance
+    importer->>+client: fmi2SetXXX
+    client->>-importer: status (values cached by the client)
+    importer->>+client: fmi2GetXXX
+    client->>-importer: values (from the cache of the client)
+    importer->>+client: fmi2DoStep
+    client->>server: values set by the importer
+    client->>server: RPC_fmi2DoStep
+    server->>dll: fmi2SetXXX (changed values)
+    server->>+dll: fmi2DoStep
+    dll->>-server: status
+    server->>dll: fmi2GetXXX (all values)
+    server->>client: values
+    server->>client: status
+    client->>-importer: status
 ```
 
 ### Performances
 
 To improve performance, this implementation minimize the number of Inter Process Communication calls. So that,
-values of signal of the DLL are cached on client side in local buffers.
+values of signal of the DLL are cached on client side in local buffers: `fmi2SetXXX` and `fmi2GetXXX` do not call
+the server. The values go through the shared memory: those set by the importer reach the DLL with the next
+`fmi2EnterInitializationMode` or `fmi2DoStep`, which read all the values back into the cache.
 
 
 ### How does it work?

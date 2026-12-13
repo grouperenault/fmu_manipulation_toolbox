@@ -3,18 +3,18 @@ NodeTreeWidget: tree view and scene synchronization for FMU container builder.
 """
 
 import logging
-
-from PySide6.QtCore import Qt, Signal, QItemSelectionModel, QSize, QTimer
-from PySide6.QtGui import QStandardItem, QIcon
-from PySide6.QtWidgets import (QWidget, QTreeView, QVBoxLayout, QInputDialog,
-                               QMenu, QAbstractItemView, QHeaderView)
 from pathlib import Path
+
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QStandardItem
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QInputDialog, QMenu, QTreeView, QVBoxLayout, QWidget
 
 from fmu_manipulation_toolbox.container.builder import DEFAULT_STEP_SIZE, deduce_step_size
 from fmu_manipulation_toolbox.gui.fmucontainer.details import ContainerParameters
-from fmu_manipulation_toolbox.gui.fmucontainer.graph import NodeItem, ConfigurationNode
-from fmu_manipulation_toolbox.gui.helper import LastDirectory
-from .model import _NodeTreeModel, TreeItemRoles
+from fmu_manipulation_toolbox.gui.fmucontainer.graph import ConfigurationNode, NodeItem
+from fmu_manipulation_toolbox.gui.helper import LastDirectory, exception_message
+
+from .model import TreeItemRoles, _NodeTreeModel
 from .sync import SelectionSynchronizer
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
@@ -199,7 +199,7 @@ class NodeTreeWidget(QWidget):
         old_name = container_parameters.name
         # Keep data model in sync with the visible name.
         container_parameters.name = fixed
-        logger.debug(f"Container renamed: {fixed}")
+        logger.debug(f"Container renamed '{fixed}'.")
 
         # Keep the ConfigurationNode's port (if any) in sync with the new name.
         # It is GUI/graph-only: it has no TreeView row of its own to rename.
@@ -263,7 +263,8 @@ class NodeTreeWidget(QWidget):
             child = parent.child(r, 0)
             if child is None:
                 continue
-            if not child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS) and child.data(_NodeTreeModel.ROLE_NODE_UID) == uid:
+            if (not child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS)
+                    and child.data(_NodeTreeModel.ROLE_NODE_UID) == uid):
                 parent.removeRow(r)
                 return True
             if child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS) and self._remove_uid_from(child, uid):
@@ -276,7 +277,8 @@ class NodeTreeWidget(QWidget):
             child = parent.child(r, 0)
             if child is None:
                 continue
-            if not child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS) and child.data(_NodeTreeModel.ROLE_NODE_UID) == uid:
+            if (not child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS)
+                    and child.data(_NodeTreeModel.ROLE_NODE_UID) == uid):
                 return child
             if child.data(_NodeTreeModel.ROLE_CONTAINER_PARAMETERS):
                 found = self._find_tree_item_by_uid(child, uid)
@@ -390,8 +392,12 @@ class NodeTreeWidget(QWidget):
                 self._set_step_size_cell(item, None, deduced=False, tooltip="")
                 return None, True
             step_size = self._parse_step_size(node.fmu_step_size)
-            self._set_step_size_cell(item, step_size, deduced=False, tooltip="Step size of the FMU")
-            return step_size, node.fmu_variable_step_size
+            if node.fmu_imposes_step_size:
+                self._set_step_size_cell(item, step_size, deduced=False, tooltip="Step size of the FMU")
+            else:
+                self._set_step_size_cell(item, step_size, deduced=True,
+                                         tooltip="Step size of the FMU, which handles a variable communication step")
+            return step_size, not node.fmu_imposes_step_size
 
         content = []
         for r in range(item.rowCount()):
@@ -498,7 +504,7 @@ class NodeTreeWidget(QWidget):
 
         except Exception as e:
             try:
-                logger.error(f"Error during scene selection sync: {e}")
+                logger.debug(f"Cannot sync the scene selection: {exception_message(e)}.")
             except (OSError, ValueError):
                 # stdio may be closed at interpreter shutdown; the error
                 # would otherwise mask the benign (RuntimeError) cause.
@@ -525,7 +531,7 @@ class NodeTreeWidget(QWidget):
 
             # Validate single selection (should always be ≤1 due to SingleSelection mode)
             if len(selected_rows) > 1:
-                logger.warning(f"Multiple tree selections detected ({len(selected_rows)}), expected max 1")
+                logger.debug(f"{len(selected_rows)} tree selections detected, at most 1 expected.")
                 return
 
             if not selected_rows:

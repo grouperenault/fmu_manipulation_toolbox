@@ -2,15 +2,23 @@ import json
 import logging
 import re
 import zipfile
-
-from typing import Any
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
-from .container.types import (ALL_TYPES, CONTAINER_TO_FMI, CONVERSION_FUNCTION, FMI_TO_CONTAINER,
-                              START_VALUE_TYPES, enumeration_as_integer)
+from .container.types import (
+    ALL_TYPES,
+    CONTAINER_TO_FMI,
+    CONVERSION_FUNCTION,
+    FMI_TO_CONTAINER,
+    ME_SOLVER,
+    ME_SOLVERS,
+    MT_THRESHOLD,
+    START_VALUE_TYPES,
+    enumeration_as_integer,
+)
 from .model_description import ModelDescription, ModelDescriptionError
-from .terminals import Terminals, Terminal
+from .terminals import Terminal, Terminals
 from .textfiles import ENCODING
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
@@ -75,15 +83,15 @@ class FMUSplitter:
     def __init__(self, fmu_filename: str):
         self.fmu_filename = Path(fmu_filename)
         self.directory = self.fmu_filename.with_suffix(".dir")
-        self.zip = zipfile.ZipFile(self.fmu_filename)
+        self.zip: zipfile.ZipFile | None = zipfile.ZipFile(self.fmu_filename)
         self.filenames_list = self.zip.namelist()
         self.dir_set = self.get_dir_set()
 
         if "resources/container.txt" not in self.filenames_list:
-            raise FMUSplitterError(f"FMU file {self.fmu_filename} is not an FMU Container.")
+            raise FMUSplitterError("This FMU is not an FMU container.")
 
         self.directory.mkdir(exist_ok=True)
-        logger.info(f"Preparing to split '{self.fmu_filename}' into '{self.directory}'")
+        logger.info(f"Preparing to split '{self.fmu_filename}' into '{self.directory}'.")
 
     def get_dir_set(self) -> set[str]:
         dir_set = set()
@@ -106,17 +114,18 @@ class FMUSplitter:
         even when ``__init__`` failed before ``self.zip`` was assigned (e.g.
         the FMU file does not exist): ``__del__`` must never raise."""
         if getattr(self, "zip", None) is not None:
-            logger.debug("Closing zip file")
+            logger.debug("Closing the ZIP file.")
+            assert self.zip is not None
             self.zip.close()
             self.zip = None
 
     def split_fmu(self):
-        logger.info(f"Splitting...")
+        logger.info("Splitting.")
         config = self._split_fmu(fmu_filename=str(self.fmu_filename), relative_path="")
         config_filename = self.directory / self.fmu_filename.with_suffix(".json").name
         with open(config_filename, "w", encoding=ENCODING) as file:
             json.dump(config, file, indent=2)
-        logger.info(f"Container definition saved to '{config_filename}'")
+        logger.info(f"Container definition saved to '{config_filename}'.")
 
     def _split_fmu(self, fmu_filename: str, relative_path: str) -> dict[str, Any] | str:
         txt_filename = f"{relative_path}resources/container.txt"
@@ -130,7 +139,7 @@ class FMUSplitter:
                 if directory not in self.dir_set:
                     directory = f"{relative_path}resources/{fmu_candidate_filename}/"
                     if directory not in self.dir_set:
-                        raise FMUSplitterError(f"{directory} not found in FMU")
+                        raise FMUSplitterError(f"'{directory}' not found in the FMU.")
                 sub_config = self._split_fmu(fmu_filename=fmu_candidate_filename, relative_path=directory)
                 if isinstance(sub_config, str):
                     key = "fmu"
@@ -148,13 +157,14 @@ class FMUSplitter:
         return config
 
     def extract_fmu(self, directory: str, filename: str):
-        logger.debug(f"Extracting {directory} to {filename}")
+        logger.debug(f"Extracting '{directory}' to '{filename}'.")
         with zipfile.ZipFile(filename, "w", zipfile.ZIP_DEFLATED) as fmu_file:
+            assert self.zip is not None
             for file in self.zip.namelist():
                 if file.startswith(directory) and len(file) > len(directory):
                     data = self.zip.read(file)
                     fmu_file.writestr(file[len(directory):], data)
-        logger.info(f"FMU Extraction of '{filename}'")
+        logger.info(f"Extracting '{filename}'.")
 
 
 class FMUSplitterDescription:
@@ -203,10 +213,10 @@ class FMUSplitterDescription:
     def get_line(file):
         for line in file:
             line = line.decode('utf-8').strip()
-            logger.debug(f"Read: {line}")
+            logger.debug(f"Read: '{line}'.")
             if not line.startswith("#"):
                 return line
-        raise FMUSplitterError("This file seems to be truncated")
+        raise FMUSplitterError("This file seems to be truncated.")
 
     def parse_model_description(self, directory: str, fmu_filename: str):
 
@@ -217,7 +227,7 @@ class FMUSplitterDescription:
 
         self.vr_to_name[fmu_filename] = dict((el, {}) for el in ALL_TYPES)
         with self.zip.open(filename) as file:
-            logger.debug(f"Parsing '{filename}' ({fmu_filename})")
+            logger.debug(f"Parsing '{filename}' of '{fmu_filename}'.")
             try:
                 model_description = ModelDescription.load(file.read())
             except ModelDescriptionError as error:
@@ -227,6 +237,8 @@ class FMUSplitterDescription:
         if fmu_filename == ".":
             self.fmi_version = fmi_version
         for port in model_description.iter_ports():
+            if port.fmi_type is None:
+                continue                            # no type element: not handled by the container
             fmi_type = enumeration_as_integer(port.fmi_type, fmi_version)  # as handled by the container
             container_type = FMI_TO_CONTAINER[fmi_version].get(fmi_type)
             if container_type is not None:
@@ -251,7 +263,7 @@ class FMUSplitterDescription:
         self._build_basename_map(fmu_filename)
 
     @property
-    def supported_fmi_types(self) -> tuple[str]:
+    def supported_fmi_types(self) -> tuple[str, ...]:
         if self.file_format == 0 or self.file_format == 1:
             return tuple(CONTAINER_TO_FMI[2].keys())
         elif self.file_format == 2:
@@ -260,7 +272,7 @@ class FMUSplitterDescription:
             return ALL_TYPES
 
     @property
-    def supported_fmi_types_start(self) -> tuple[str]:
+    def supported_fmi_types_start(self) -> tuple[str, ...]:
         if self.file_format == 0 or self.file_format == 1:
             return tuple(CONTAINER_TO_FMI[2].keys())
         elif self.file_format == 2:
@@ -269,11 +281,11 @@ class FMUSplitterDescription:
             return START_VALUE_TYPES
 
     def parse_txt_file_header(self, file, txt_filename):
-        logger.debug(f"*** HEADER ***")
+        logger.debug("Reading the header.")
         header = file.readline().decode('utf-8').strip()
         if "Version " in header:
             self.file_format = int(header[header.index("Version ")+8:])
-            logger.debug(f"File format: {self.file_format}")
+            logger.debug(f"File format: {self.file_format}.")
 
         flags = self.get_line(file).split(" ")
         if len(flags) == 1:
@@ -282,17 +294,25 @@ class FMUSplitterDescription:
             self.config["profiling"] = self.get_line(file) == "1"
             self.config["sequential"] = False
             self.file_format = 1
-            logger.debug(f"File format: {self.file_format}")
+            logger.debug(f"File format: {self.file_format}.")
         elif len(flags) >= 3:
             #self.supported_fmi_types = ALL_TYPES
             self.config["mt"] = flags[0] == "1"
             self.config["profiling"] = flags[1] == "1"
             self.config["sequential"] = flags[2] == "1"
+            if len(flags) >= 4 and int(flags[3]) / 1e6 != MT_THRESHOLD:     # format ≥ 10, in µs
+                self.config["mt_threshold"] = int(flags[3]) / 1e6
+            if len(flags) >= 5:                                             # format ≥ 11
+                me_solver = {value: name for name, value in ME_SOLVERS.items()}.get(int(flags[4]))
+                if me_solver is None:
+                    raise FMUSplitterError(f"Unknown ME solver '{flags[4]}' in the flags '{' '.join(flags)}'.")
+                if me_solver != ME_SOLVER:
+                    self.config["me_solver"] = me_solver
             if self.file_format == 1:
                 self.file_format = 2
-            logger.debug(f"File format: {self.file_format}")
+            logger.debug(f"File format: {self.file_format}.")
         else:
-            raise FMUSplitterError(f"Cannot interpret flags '{flags}'")
+            raise FMUSplitterError(f"Cannot interpret the flags '{' '.join(flags)}'.")
 
         self.config["step_size"] = float(self.get_line(file))
 
@@ -303,10 +323,9 @@ class FMUSplitterDescription:
         nb_fmu_me = int(nb_fmu_tokens[1]) if len(nb_fmu_tokens) > 1 else 0
         nb_fmu = nb_fmu_cs + nb_fmu_me
 
-        logger.debug(f'mt             : {self.config["mt"]}')
-        logger.debug(f'profiling      : {self.config["profiling"]}')
-        logger.debug(f'sequential     : {self.config["sequential"]}')
-        logger.debug(f"Number of FMUs : {nb_fmu} ({nb_fmu_cs} CS, {nb_fmu_me} ME)")
+        logger.debug(f"Options: mt={self.config['mt']}, profiling={self.config['profiling']}, "
+                     f"sequential={self.config['sequential']}.")
+        logger.debug(f"Number of FMUs: {nb_fmu} ({nb_fmu_cs} CS, {nb_fmu_me} ME).")
 
         self.config["candidate_fmu"] = []
 
@@ -324,7 +343,7 @@ class FMUSplitterDescription:
             if f"{directory}/modelDescription.xml" not in self.zip.namelist():
                 directory = f"{base_directory}/{i:02x}"
                 if f"{directory}/modelDescription.xml" not in self.zip.namelist():
-                    raise FMUSplitterError(f"Cannot find in FMU directory in {directory}.")
+                    raise FMUSplitterError(f"Cannot find the FMU directory in '{directory}'.")
             self.parse_model_description(directory, fmu_filename)
             self.config["candidate_fmu"].append(fmu_filename)
             _library = self.get_line(file)
@@ -335,7 +354,7 @@ class FMUSplitterDescription:
             _initialization_order = self.get_line(file)
 
         _nb_local_variables = self.get_line(file)
-        logger.debug(f"*** END OF HEADER ***")
+        logger.debug("End of the header.")
 
     def add_port(self, fmi_type: str, fmu_id: int, fmu_vr: int, container_vr: int, dim:int=1):
         if fmu_id >= 0:
@@ -348,8 +367,8 @@ class FMUSplitterDescription:
                 # This container VR is not in the container's modelDescription.xml
                 # (e.g. FMI3-only types in an FMI2 container). It's an internal link
                 # variable, not an exposed container port — skip it.
-                logger.debug(f"Skipping container I/O entry: VR {container_vr} not found "
-                             f"in container's modelDescription.xml for type {fmi_type}")
+                logger.debug(f"Skipping a container I/O entry: valueReference {container_vr} of type {fmi_type} is not "
+                             f"in the modelDescription.xml of the container.")
                 return
             if not causality == "output":
                 causality = "input"
@@ -362,7 +381,7 @@ class FMUSplitterDescription:
             except KeyError:
                 self.config[causality] = [definition]
 
-            logger.debug(f"Adding container port {causality}: {definition}")
+            logger.debug(f"Adding a container port ({causality}): {definition}.")
         else:
             type_map = self.local_to_vr.setdefault(fmi_type, {})
             for local_offset in range(fmu_vr, fmu_vr + dim):
@@ -370,9 +389,9 @@ class FMUSplitterDescription:
 
     def parse_txt_file_ports(self, file):
         for fmi_type in self.supported_fmi_types:
-            logger.debug(f"*** container port {fmi_type} ***")
+            logger.debug(f"Reading the container ports of type {fmi_type}.")
             nb_port_variables = self.get_line(file).split(" ")[0]
-            for i in range(int(nb_port_variables)):
+            for _i in range(int(nb_port_variables)):
                 tokens = self.get_line(file).split(" ")
                 if len(tokens) == 3:
                     self.file_format = 0
@@ -412,7 +431,8 @@ class FMUSplitterDescription:
             try:
                 return self.local_to_vr[fmi_type][int(local) & 0xFFFFFF]
             except KeyError:
-                raise FMUSplitterError(f"Cannot get pivot for {fmi_type} local={int(local) & 0xFFFFFF} ({local})")
+                raise FMUSplitterError(f"Cannot get the pivot for {fmi_type} local={int(local) & 0xFFFFFF} "
+                                       f"({local}).") from None
         else:
             return int(local)
 
@@ -430,7 +450,7 @@ class FMUSplitterDescription:
 
     def parse_txt_file(self, txt_filename: str):
         self.parse_model_description(str(Path(txt_filename).parent.parent).replace("\\", "/"), ".")
-        logger.debug(f"Parsing container file '{txt_filename}'")
+        logger.debug(f"Parsing the container file '{txt_filename}'.")
         with (self.zip.open(txt_filename) as file):
             self.parse_txt_file_header(file, txt_filename)
             self.parse_txt_file_ports(file)
@@ -440,9 +460,9 @@ class FMUSplitterDescription:
 
                 for fmi_type in self.supported_fmi_types:
                     nb_input = int(self.get_line(file))
-                    logger.debug(f"INPUT of {fmu_filename} {fmi_type} : {nb_input}")
+                    logger.debug(f"Inputs of '{fmu_filename}' of type {fmi_type}: {nb_input}.")
 
-                    for i in range(nb_input):
+                    for _i in range(nb_input):
                         if self.file_format >= 4:
                             local, _dim, vr = self.get_line(file).split(" ")
                         else:
@@ -452,8 +472,8 @@ class FMUSplitterDescription:
                     #clocked
                     if self.file_format >= 3 and not fmi_type == "clock":
                         nb_input = self.get_nb(self.get_line(file))
-                        logger.debug(f"INPUT of {fmu_filename} {fmi_type} : CLOCKED {nb_input}")
-                        for i in range(nb_input):
+                        logger.debug(f"Clocked inputs of '{fmu_filename}' of type {fmi_type}: {nb_input}.")
+                        for _i in range(nb_input):
                             if self.file_format >= 4:
                                 # Line format:
                                 #   <FMU_VR_CLOCK> <n> [<LOCAL_OFFSET> <DIM> <FMU_VR>] × n
@@ -464,14 +484,20 @@ class FMUSplitterDescription:
                                     vr = tokens[4 + 3 * j]
                                     self.add_input(fmi_type, fmu_filename, local, vr)
                             else:
-                                local, _clock, vr = self.get_line(file).split(" ")
-                                self.add_input(fmi_type, fmu_filename, local, vr)
+                                # Line format:
+                                #   <FMU_VR_CLOCK> <n> [<VR> <FMU_VR>] × n
+                                tokens = self.get_line(file).split(" ")
+                                _clock, n = tokens[0], int(tokens[1])
+                                for j in range(n):
+                                    local = tokens[2 + 2 * j]
+                                    vr = tokens[3 + 2 * j]
+                                    self.add_input(fmi_type, fmu_filename, local, vr)
 
                 for fmi_type in self.supported_fmi_types_start:
                     nb_start_as_string = self.get_line(file).split(" ")[0]
                     nb_start = int(nb_start_as_string)
-                    logger.debug(f"nb start for {fmu_filename} {fmi_type} : {nb_start}")
-                    for i in range(nb_start):
+                    logger.debug(f"Start values of '{fmu_filename}' of type {fmi_type}: {nb_start}.")
+                    for _i in range(nb_start):
                         tokens = self.get_line(file).split(" ")
                         vr = int(tokens[0])
                         value = tokens[-1]
@@ -485,9 +511,9 @@ class FMUSplitterDescription:
                 # Output per FMUs
                 for fmi_type in self.supported_fmi_types:
                     nb_output = int(self.get_line(file))
-                    logger.debug(f"OUTPUT of {fmu_filename} {fmi_type} : {nb_output}")
+                    logger.debug(f"Outputs of '{fmu_filename}' of type {fmi_type}: {nb_output}.")
 
-                    for i in range(nb_output):
+                    for _i in range(nb_output):
                         if self.file_format >= 4:
                             local, _dim, vr = self.get_line(file).split(" ")
                         else:
@@ -496,9 +522,9 @@ class FMUSplitterDescription:
 
                     if self.file_format >=3 and not fmi_type == "clock":
                         nb_output = self.get_nb(self.get_line(file))
-                        logger.debug(f"OUTPUT {fmi_type} : CLOCKED {nb_output}")
+                        logger.debug(f"Clocked outputs of type {fmi_type}: {nb_output}.")
 
-                        for i in range(nb_output):
+                        for _i in range(nb_output):
                             if self.file_format >= 4:
                                 # Line format:
                                 #   <FMU_VR_CLOCK> <n> [<LOCAL_OFFSET> <DIM> <FMU_VR>] × n
@@ -509,13 +535,19 @@ class FMUSplitterDescription:
                                     vr = tokens[4 + 3 * j]
                                     self.add_output(fmi_type, fmu_filename, local, vr)
                             else:
-                                local, _clock, vr = self.get_line(file).split(" ")
-                                self.add_output(fmi_type, fmu_filename, local, vr)
+                                # Line format:
+                                #   <FMU_VR_CLOCK> <n> [<VR> <FMU_VR>] × n
+                                tokens = self.get_line(file).split(" ")
+                                _clock, n = tokens[0], int(tokens[1])
+                                for j in range(n):
+                                    local = tokens[2 + 2 * j]
+                                    vr = tokens[3 + 2 * j]
+                                    self.add_output(fmi_type, fmu_filename, local, vr)
 
                 #conversion
                 if self.file_format > 1:
                     nb_conversion = int(self.get_line(file))
-                    for i in range(nb_conversion):
+                    for _i in range(nb_conversion):
                         tokens = self.get_line(file).split(" ")
                         vr_from = tokens[0]
                         vr_to = tokens[1]
@@ -528,7 +560,7 @@ class FMUSplitterDescription:
                     if offset >= 0:
                         self.reset_triggers.append((fmu_filename, offset))
 
-            logger.debug("End of parsing.")
+            logger.debug("End of the parsing.")
 
         self._add_reset_triggers()
 
@@ -547,7 +579,7 @@ class FMUSplitterDescription:
                     source_link.extend_readers(target_link.readers)
                     del self.links[target_type][vr_to_int]
             else:
-                logger.warning(f"Unknown conversion function: {conversion_name}")
+                logger.warning(f"Unknown conversion function '{conversion_name}'.")
 
         covered_by_terminal = self._terminal_variables()
 
@@ -557,17 +589,17 @@ class FMUSplitterDescription:
                     # Orphan readers: no writer found for this container slot.
                     for reader in link.readers:
                         if (reader.fmu_filename, reader.port_name) in covered_by_terminal:
-                            logger.debug(f"Orphan reader silenced (covered by terminal): {reader}")
+                            logger.debug(f"Orphan reader silenced (covered by a terminal): {reader}.")
                             continue
                         if fmi_type == "clock":
                             logger.error(
-                                f"LS-BUS clocks connection are not supported in GUI. "
-                                f"{reader.fmu_filename}/{reader.port_name} is skipped")
+                                f"The connections of FMI-LS-BUS clocks are not supported: "
+                                f"'{reader.fmu_filename}/{reader.port_name}' is skipped.")
                         else:
                             logger.warning(
                                 f"Unresolved {fmi_type} input port "
-                                f"{reader.fmu_filename}/{reader.port_name} "
-                                f"(no matching writer); skipped")
+                                f"'{reader.fmu_filename}/{reader.port_name}' "
+                                f"(no matching writer): skipped.")
                     continue
 
                 writers = self._try_aggregate(link.writers)
@@ -601,7 +633,7 @@ class FMUSplitterDescription:
             try:
                 container_vr = self.local_to_vr[type_name][offset]
             except KeyError:
-                logger.warning(f"Reset trigger of '{fmu_filename}' not found (local {type_name} {offset}): skipped")
+                logger.warning(f"Reset trigger of '{fmu_filename}' not found (local {type_name} {offset}): skipped.")
                 continue
 
             # `local_to_vr` keeps the value references without their type byte.
@@ -621,7 +653,7 @@ class FMUSplitterDescription:
         bmap: dict[str, dict[str, frozenset[str]]] = {}
         for fmi_type, vr_dict in self.vr_to_name[fmu_filename].items():
             type_map: dict[str, set[str]] = {}
-            for vr, info in vr_dict.items():
+            for _vr, info in vr_dict.items():
                 m = self._ARRAY_ELEM_RE.match(info["name"])
                 if m:
                     type_map.setdefault(m.group(1), set()).add(info["name"])
@@ -650,7 +682,7 @@ class FMUSplitterDescription:
             for base, elem_set in type_map.items():
                 if names == elem_set:
                     logger.debug(
-                        f"Aggregated {len(ports)} ports into '{base}' ({fmu})")
+                        f"Aggregated {len(ports)} ports into '{base}' ('{fmu}').")
                     return [FMUSplitterPort(fmu, base)]
         return ports
 
@@ -681,7 +713,8 @@ class FMUSplitterDescription:
             if not terms:
                 continue
             for term in terms:
-                for var in self._terminal_variable_names(term):
+                # A nested terminal is in `terms` too: a link belongs to the terminal that declares its variable.
+                for var in term.members.values():
                     var_to_terminal[(fmu_filename, var)] = term
 
         if not var_to_terminal:
@@ -703,8 +736,8 @@ class FMUSplitterDescription:
             # `Terminal.__eq__` compares kind and matchingRule.
             if term_a != term_b:
                 continue
-            a = (fmu_from, term_a.name)
-            b = (fmu_to, term_b.name)
+            a = (fmu_from, term_a.path)
+            b = (fmu_to, term_b.path)
             key = (a[0], a[1], b[0], b[1]) if a <= b else (b[0], b[1], a[0], a[1])
             grouped.setdefault(key, []).append(idx)
 
@@ -718,10 +751,10 @@ class FMUSplitterDescription:
                 removed.add(idx)
             added.append([key[0], key[1], key[2], key[3]])
             logger.info(
-                f"Aggregated {len(idx_list)} port-links into terminal "
-                f"connection: {key[0]}/{key[1]} ↔ {key[2]}/{key[3]}")
+                f"Aggregated {len(idx_list)} port links into the terminal "
+                f"connection '{key[0]}/{key[1]}' ↔ '{key[2]}/{key[3]}'.")
 
-        self.config["link"] = [l for i, l in enumerate(links) if i not in removed]
+        self.config["link"] = [link for i, link in enumerate(links) if i not in removed]
         self.config["link"].extend(added)
 
     def _terminal_variables(self) -> set[tuple[str, str]]:
@@ -741,8 +774,7 @@ class FMUSplitterDescription:
     def _terminal_variable_names(term: Terminal) -> Iterator[str]:
         """Yield every leaf variable name reachable from ``term`` (direct
         members and members of sub-terminals, recursively)."""
-        for var in term.members.values():
-            yield var
+        yield from term.members.values()
         for sub in term.sub_terminals.values():
             yield from FMUSplitterDescription._terminal_variable_names(sub)
 

@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from fmu_manipulation_toolbox.assembly import Assembly
-from fmu_manipulation_toolbox.container import FMUContainer
-
 from _helpers.archive import read_entry, rewrite_fmu
 from _helpers.simulation import simulate
+from fmu_manipulation_toolbox.assembly import Assembly
+from fmu_manipulation_toolbox.container import FMUContainer
 
 pytestmark = [pytest.mark.integration]
 
@@ -49,9 +48,9 @@ def test_container_caches_values_set_by_the_importer(area_dir, fmi_version):
 
     messages = _simulate_with_debug_log("cache.fmu", stop_time=0.1, start_values={"gain": 2.5, "u": 1.25})
 
-    cached = [message for message in messages if message.startswith("[DEBUG] Cache ")]
-    assert any(message.endswith("= 2.5 (1 value(s))") for message in cached), cached
-    assert any(message.endswith("= 1.25 (1 value(s))") for message in cached), cached
+    cached = [message for message in messages if message.startswith("Cache ")]
+    assert any(message.endswith("= 2.5 (1 value(s)).") for message in cached), cached
+    assert any(message.endswith("= 1.25 (1 value(s)).") for message in cached), cached
 
 
 class _Container:
@@ -382,6 +381,9 @@ def test_reset_in_the_datalog(area_dir, source):
 
     with open("logged-datalog.csv", newline="") as file:
         rows = list(csv.DictReader(file))
+    # The first row: the outputs read when leaving the initialization, at the start time as the row that follows.
+    assert float(rows[0]["time"]) == float(rows[1]["time"]) == 0.0
+    rows = rows[1:]
     times = [float(row["time"]) for row in rows]
     repeated = [i for i in range(1, len(rows)) if times[i] == times[i - 1]]   # rows written before a reset
 

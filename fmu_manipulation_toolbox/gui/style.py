@@ -1,6 +1,5 @@
 import os
 
-
 # ─── OS-specific font sizes ───
 _FONT_SIZE_MAIN = "10pt" if os.name == 'nt' else "12pt"
 _FONT_TEXTBROWSER = "11pt \"Consolas\"" if os.name == 'nt' else "14pt \"Courier New\""
@@ -66,7 +65,11 @@ _COMMON_STYLE = """
         right: 6px;
     }}
     QToolTip {{
-        color: black
+        background-color: #282830;
+        color: #dddddd;
+        border: 1px solid #b5bab9;
+        border-radius: 3px;
+        padding: 3px 5px;
     }}
     QLabel.dropped_fmu {{
         background-color: #b5bab9
@@ -148,7 +151,7 @@ _COMMON_STYLE = """
         border: 1px solid #282830;
         border-top-left-radius: 5px;
         border-top-right-radius: 5px;
-    }} 
+    }}
     QTabBar::tab:selected, QTabBar::tab:hover {{
         background-color: #5f7850;
         margin-bottom:-1px;
@@ -179,6 +182,17 @@ _COMMON_STYLE = """
         selection-background-color: #4571a4;
         selection-color: #ffffff;
         alternate-background-color: #35353d;
+    }}
+    /* The native macOS style draws the check box of only one cell per view: images for every platform. */
+    QTableView::indicator {{
+        width: 18px;
+        height: 18px;
+    }}
+    QTableView::indicator:checked {{
+        image: url(images:checkbox-checked.png);
+    }}
+    QTableView::indicator:unchecked {{
+        image: url(images:checkbox-unchecked.png);
     }}
     QHeaderView::section {{
         background-color: #3a3a44;

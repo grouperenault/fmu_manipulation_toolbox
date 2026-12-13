@@ -1,38 +1,37 @@
-Container model loading...
-FMUContainer 'V1.9.4.2-39-g06bd0af'
-Solver configure....
-Reading 'container.txt'...
-Container use PARALLEL mode with MONO thread.
-Container time_step = 1.000000e-01s
+Loading the container model.
+FMUContainer version 'V2.1a1-83-gd73e9fc'.
+Reading 'container.txt'.
+Container uses the parallel mode with one thread.
+Step size of the container: 1.000000e-01s.
 2 FMUs to be loaded (2 CS, 0 ME).
-FMU#0: loading 'DemoCanNodeTriggeredOutput.dll' from directory 'C:\Users\a067220\AppData\Local\Temp\tmpp4tker2e\resources\/00' (FMI-3, CS)
-FMU#1: loading 'DemoCanNodeTriggeredOutput.dll' from directory 'C:\Users\a067220\AppData\Local\Temp\tmpp4tker2e\resources\/01' (FMI-3, CS)
-reals64   : 1 local variables and 1 ports
-integers32: 2 local variables and 2 ports
-binaries  : 2 local variables and 2 ports
-clocks    : 2 local variables and 2 ports
-FMU# 0: binaries  : [in] 0 ports and 1 clocked
-FMU# 0: clocks    : [in] 1 ports
-FMU# 0: binaries  : [out] 0 ports and 1 clocked
-FMU# 0: clocks    : [out] 1 ports
-FMU# 1: binaries  : [in] 0 ports and 1 clocked
-FMU# 1: clocks    : [in] 1 ports
-FMU# 1: binaries  : [out] 0 ports and 1 clocked
-FMU# 1: clocks    : [out] 1 ports
-Instanciate embedded FMUs...
-FMU#0: Instanciate 'node1.fmu' as 'nodes-only.node1.fmu' for CoSimulation
+FMU #0: loading 'DemoCanNodeTriggeredOutput.dylib' from the directory '/var/folders/_m/1mxklkqx00dbvzzzrt8ldrx80000gn/T/tmpmhdixb1s/resources/00' (FMI-3, CS).
+FMU #1: loading 'DemoCanNodeTriggeredOutput.dylib' from the directory '/var/folders/_m/1mxklkqx00dbvzzzrt8ldrx80000gn/T/tmpmhdixb1s/resources/01' (FMI-3, CS).
+reals64   : 1 local variable(s) and 1 port(s).
+integers32: 2 local variable(s) and 2 port(s).
+binaries  : 2 local variable(s) and 2 port(s).
+clocks    : 2 local variable(s) and 2 port(s).
+FMU #0  binaries   inputs : 0 port(s) and 1 clocked.
+FMU #0  clocks     inputs : 1 port(s).
+FMU #0  binaries   outputs: 0 port(s) and 1 clocked.
+FMU #0  clocks     outputs: 1 port(s).
+FMU #1  binaries   inputs : 0 port(s) and 1 clocked.
+FMU #1  clocks     inputs : 1 port(s).
+FMU #1  binaries   outputs: 0 port(s) and 1 clocked.
+FMU #1  clocks     outputs: 1 port(s).
+Instantiating the embedded FMUs.
+FMU #0: 'node1.fmu' instantiated as 'nodes-only.node1.fmu' in CoSimulation.
 node1.fmu: Instance nodes-only.node1.fmu instantiated.
-FMU#1: Instanciate 'node2.fmu' as 'nodes-only.node2.fmu' for CoSimulation
+FMU #1: 'node2.fmu' instantiated as 'nodes-only.node2.fmu' in CoSimulation.
 node2.fmu: Instance nodes-only.node2.fmu instantiated.
-Reading 'datalog.txt'...
-Container enable DATALOG.
+Reading 'datalog.txt'.
+Container enables the datalog.
 Container is configured.
 Container configuration read.
-Setting start values...
+Setting the start values.
 Start values are set.
 node1.fmu: Entering initialization mode.
 node2.fmu: Entering initialization mode.
-Re-setting some start values...
+Setting some start values again.
 Start values are set.
 node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
@@ -40,8 +39,12 @@ node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 23 bytes
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 23 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 23 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 23 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
@@ -60,15 +63,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -84,15 +91,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -108,15 +119,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -132,15 +147,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -156,15 +175,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -180,15 +203,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -204,15 +231,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -228,15 +259,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -252,15 +287,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -276,15 +315,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -300,15 +343,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -324,15 +371,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -348,15 +399,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -372,15 +427,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -396,15 +455,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -420,15 +483,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -444,15 +511,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -468,15 +539,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -492,15 +567,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -516,15 +595,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -540,15 +623,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -564,15 +651,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -588,15 +679,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -612,15 +707,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -636,15 +735,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -660,15 +763,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -684,15 +791,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -708,15 +819,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -732,15 +847,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -756,15 +875,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -780,15 +903,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -806,15 +933,19 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
@@ -830,22 +961,26 @@ node1.fmu: Entering event mode.
 node2.fmu: Entering event mode.
 node1.fmu: Get TX clock of 1
 node1.fmu: Get TX buffer of 20 bytes
-node2.fmu: Set RX clock to 1
 node2.fmu: Get TX clock of 1
 node2.fmu: Get TX buffer of 20 bytes
+node1.fmu: Ending super dense time step.
+node2.fmu: Ending super dense time step.
 node1.fmu: Set RX clock to 1
 node1.fmu: Set RX buffer of 20 bytes
+node2.fmu: Set RX clock to 1
+node2.fmu: Set RX buffer of 20 bytes
 node1.fmu: Ending super dense time step.
 node1.fmu: Received CAN frame with ID 1 and length 4
 node1.fmu: Get TX clock of 0
 node2.fmu: Ending super dense time step.
+node2.fmu: Received CAN frame with ID 1 and length 4
 node2.fmu: Get TX clock of 0
 node1.fmu: Entering step mode.
 node2.fmu: Entering step mode.
 node1.fmu: Terminating.
 node2.fmu: Terminating.
-Container instance 'nodes-only' to be freed...
+Freeing the container instance 'nodes-only'.
 node1.fmu: Instance nodes-only.node1.fmu freed.
-Unload FMU node1.fmu
+Unloading FMU 'node1.fmu'.
 node2.fmu: Instance nodes-only.node2.fmu freed.
-Unload FMU node2.fmu
+Unloading FMU 'node2.fmu'.

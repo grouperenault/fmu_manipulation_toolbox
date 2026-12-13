@@ -17,9 +17,9 @@ import sys
 
 import pytest
 
-from fmu_manipulation_toolbox.cli.fmutool import fmutool
 from fmu_manipulation_toolbox.cli.fmucontainer import fmucontainer
 from fmu_manipulation_toolbox.cli.fmusplit import fmusplit
+from fmu_manipulation_toolbox.cli.fmutool import fmutool
 from fmu_manipulation_toolbox.cli.utils import ExitCode
 
 pytestmark = [pytest.mark.integration]
@@ -46,6 +46,8 @@ def test_fmutool_same_input_output_exits(area_dir, caplog):
 
     assert exc.value.code == ExitCode.USAGE_ERROR
     assert "different files" in caplog.text
+    # No result is produced: CRITICAL (docs/developer/logging.md).
+    assert [record.levelname for record in caplog.records if "different files" in record.getMessage()] == ["CRITICAL"]
 
 
 @pytest.mark.area("operations")
@@ -71,6 +73,7 @@ def test_fmutool_operation_error_exits(area_dir, caplog):
 
     assert exc.value.code == ExitCode.OPERATION_FAILED
     assert "win32" in caplog.text
+    assert caplog.records[-1].levelname == "CRITICAL"
 
 
 @pytest.mark.area("operations")
@@ -149,11 +152,35 @@ def test_fmutool_output_error_exits(area_dir, caplog):
         fmutool()
 
     assert exc.value.code == ExitCode.OUTPUT_ERROR
+    assert caplog.records[-1].levelname == "CRITICAL"
+    assert caplog.records[-1].getMessage().startswith("Cannot write the output: ")
 
 
 # --------------------------------------------------------------------------- #
 #                               fmucontainer                                    #
 # --------------------------------------------------------------------------- #
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_simulink_refuses_ts_multiplier(area_dir, caplog):
+    sys.argv = ["fmucontainer", "-container", "bouncing.csv", "-vr", "-simulink", "model.m"]
+
+    with pytest.raises(SystemExit) as exc:
+        fmucontainer()
+
+    assert exc.value.code == ExitCode.OPERATION_FAILED
+    assert "ts_multiplier" in caplog.records[-1].getMessage()
+
+
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_simulink_needs_one_container(area_dir, caplog):
+    sys.argv = ["fmucontainer", "-container", "bouncing.csv", "-container", "bouncing-3.csv", "-simulink", "model.m"]
+
+    with pytest.raises(SystemExit) as exc:
+        fmucontainer()
+
+    assert exc.value.code == ExitCode.USAGE_ERROR
+    assert caplog.records[-1].levelname == "CRITICAL"
+
+
 @pytest.mark.area("containers/bouncing_ball")
 def test_fmucontainer_missing_description_exits(area_dir, caplog):
     sys.argv = ["fmucontainer", "-fmu-directory", ".",
@@ -163,7 +190,7 @@ def test_fmucontainer_missing_description_exits(area_dir, caplog):
         fmucontainer()
 
     assert exc.value.code == ExitCode.INPUT_UNREADABLE
-    assert "Cannot read file" in caplog.text
+    assert "Cannot read the file: " in caplog.text
 
 
 @pytest.mark.area("containers/bouncing_ball")
@@ -192,7 +219,8 @@ def test_fmusplit_not_a_container_exits(area_dir, caplog):
         fmusplit()
 
     assert exc.value.code == ExitCode.INVALID_INPUT
-    assert "not an FMU Container" in caplog.text
+    assert "'bouncing_ball.fmu': This FMU is not an FMU container." in caplog.text
+    assert caplog.records[-1].levelname == "CRITICAL"
 
 
 @pytest.mark.area("operations")
@@ -203,5 +231,15 @@ def test_fmusplit_missing_file_exits(area_dir, caplog):
         fmusplit()
 
     assert exc.value.code == ExitCode.INPUT_UNREADABLE
-    assert "Cannot read file" in caplog.text
+    assert "Cannot read the file: " in caplog.text
 
+
+@pytest.mark.area("containers/bouncing_ball")
+def test_fmucontainer_refuses_an_unknown_me_solver(area_dir, capsys):
+    sys.argv = ["fmucontainer", "-container", "cli-bouncing.csv", "-fmu-directory", ".", "-me-solver", "rk45"]
+
+    with pytest.raises(SystemExit) as exc:
+        fmucontainer()
+
+    assert exc.value.code == ExitCode.USAGE_ERROR
+    assert "invalid choice: 'rk45'" in capsys.readouterr().err

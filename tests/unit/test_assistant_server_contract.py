@@ -18,20 +18,20 @@ pytestmark = [pytest.mark.unit]
 fastmcp = pytest.importorskip("fastmcp", reason="the optional `mcp` extra is not installed")
 
 from fastmcp.exceptions import ToolError  # noqa: E402
-from fmu_manipulation_toolbox.assistant import AssemblyBridge, build_server  # noqa: E402
-from fmu_manipulation_toolbox.assistant.server import compact_schema, describe_argument_errors  # noqa: E402
 
 from _helpers.assistant_bridge import FakeBridge, call_tool, input_schema, inventory, resolve_ref, run  # noqa: E402
-
+from fmu_manipulation_toolbox.assistant import AssemblyBridge, build_server  # noqa: E402
+from fmu_manipulation_toolbox.assistant.server import compact_schema, describe_argument_errors  # noqa: E402
 
 #: Tool name -> ordered parameter names.
 EXPECTED_TOOLS = {
     "list_fmus": [],
-    "list_fmu_ports": ["fmu", "causality", "name_pattern", "offset", "limit"],
-    "inspect_fmu_file": ["path", "causality", "name_pattern", "offset", "limit"],
+    "list_fmu_ports": ["fmu", "causality", "type", "variability", "name_pattern", "offset", "limit"],
+    "inspect_fmu_file": ["path", "causality", "type", "variability", "name_pattern", "offset", "limit"],
+    "import_assembly": ["path", "replace"],
+    "inspect_ssp": ["path", "node", "section", "offset", "limit"],
     "add_fmu": ["path"],
     "remove_fmu": ["name"],
-    "add_link": ["from_fmu", "from_port", "to_fmu", "to_port"],
     "add_links": ["links"],
     "remove_link": ["from_fmu", "from_port", "to_fmu", "to_port"],
     "expose_input": ["fmu", "port"],
@@ -41,14 +41,16 @@ EXPECTED_TOOLS = {
     "set_container_options": ["options"],
     "get_assembly_json": ["node", "section", "offset", "limit"],
     "analyze_assembly": ["mode", "node"],
-    "save_as_json": ["path", "overwrite"],
+    "save_assembly": ["path", "overwrite", "ssp_version"],
     "save_as_fmu": ["path", "fmi_version", "datalog", "overwrite"],
     # Single-FMU tools: they never touch the assembly.
     "summarize_fmu": ["path"],
     "check_fmu": ["path"],
+    "describe_port": ["fmu", "port"],
     "dump_ports_csv": ["fmu", "path", "overwrite"],
-    "rename_ports_from_csv": ["fmu", "csv", "output", "overwrite"],
-    "apply_operation": ["fmu", "output", "operation", "argument", "causality", "overwrite"],
+    "rename_ports": ["fmu", "output", "mapping", "csv", "overwrite"],
+    "apply_operation": ["fmu", "output", "operation", "argument", "causality", "type", "variability",
+                        "overwrite"],
 }
 
 EXPECTED_RESOURCES = {"guide://usage", "assembly://current",
@@ -177,11 +179,11 @@ def _call_error(tool, arguments, tmp_path=None) -> str:
 @pytest.mark.parametrize("tool, arguments, expected", [
     ("set_container_options", {"options": {"stepsize": 1}},
      "unknown option 'stepsize' (allowed: auto_input, auto_link, auto_local, auto_output, auto_parameter, "
-     "mt, profiling, reset_ports, sequential, step_size, ts_multiplier)"),
+     "me_solver, mt, mt_threshold, profiling, reset_ports, sequential, step_size, ts_multiplier)"),
     ("set_container_options", {"options": {"step_size": -1}},
      "'options.step_size': Input should be greater than 0 (got -1)"),
     ("save_as_fmu", {"path": "out.fmu", "fmi_version": 7}, "'fmi_version': Input should be 2 or 3 (got 7)"),
-    ("add_link", {"from_fmu": "a.fmu", "from_port": "y", "to_fmu": "b.fmu"}, "missing required argument 'to_port'"),
+    ("remove_link", {"from_fmu": "a.fmu", "from_port": "y", "to_fmu": "b.fmu"}, "missing required argument 'to_port'"),
     ("list_fmus", {"verbose": True}, "unknown argument 'verbose'"),
 ], ids=["unknown-option", "constraint", "literal", "missing", "unknown-argument"])
 def test_invalid_arguments_are_reported_without_pydantic_noise(tool, arguments, expected):
@@ -254,7 +256,7 @@ def test_read_only_tools_are_flagged(tool):
     assert annotations.idempotent_hint is True
 
 
-@pytest.mark.parametrize("tool", ["remove_fmu", "save_as_json", "save_as_fmu"])
+@pytest.mark.parametrize("tool", ["remove_fmu", "import_assembly", "save_assembly", "save_as_fmu"])
 def test_destructive_tools_are_flagged(tool):
     tools, _ = run(inventory(FakeBridge()))
     annotations = next(t for t in tools if t.name == tool).annotations
@@ -263,7 +265,7 @@ def test_destructive_tools_are_flagged(tool):
 
 
 @pytest.mark.parametrize("tool", ["expose_input", "expose_output", "set_start_value",
-                                  "set_container_options", "add_link"])
+                                  "set_container_options", "add_links"])
 def test_idempotent_writes_are_flagged(tool):
     tools, _ = run(inventory(FakeBridge()))
     annotations = next(t for t in tools if t.name == tool).annotations
@@ -292,8 +294,8 @@ def test_container_options_advertise_their_keys():
     options = resolve_ref(schema, schema["properties"]["options"])
 
     assert set(options["properties"]) == {
-        "step_size", "mt", "profiling", "sequential", "auto_link", "auto_input",
-        "auto_output", "auto_parameter", "auto_local", "ts_multiplier", "reset_ports",
+        "step_size", "mt", "mt_threshold", "profiling", "sequential", "auto_link", "auto_input",
+        "auto_output", "auto_parameter", "auto_local", "ts_multiplier", "reset_ports", "me_solver",
     }
     assert options["additionalProperties"] is False
     assert all(field.get("description") for field in options["properties"].values())
@@ -307,6 +309,29 @@ def test_container_options_only_forward_what_was_provided():
 
     assert ("set_container_options", {"step_size": 0.01}) in bridge.calls
     assert bridge.options["mt"] is False  # untouched
+
+
+def test_container_options_reject_an_unknown_me_solver():
+    with pytest.raises(ToolError, match="me_solver"):
+        call_tool(FakeBridge(), "set_container_options", {"options": {"me_solver": "rk45"}})
+
+
+def test_container_options_forward_the_me_solver():
+    bridge = FakeBridge()
+    bridge.options["me_solver"] = "euler"
+    call_tool(bridge, "set_container_options", {"options": {"me_solver": "rk4"}})
+    assert ("set_container_options", {"me_solver": "rk4"}) in bridge.calls
+
+
+def test_the_me_solver_values_of_the_tools_are_those_of_the_container():
+    from fmu_manipulation_toolbox.assistant.tools import ME_SOLVER_VALUES
+    from fmu_manipulation_toolbox.container.types import ME_SOLVERS
+    assert ME_SOLVER_VALUES == tuple(ME_SOLVERS)
+
+
+def test_container_options_reject_a_negative_mt_threshold():
+    with pytest.raises(ToolError, match="mt_threshold"):
+        call_tool(FakeBridge(), "set_container_options", {"options": {"mt_threshold": -1e-3}})
 
 
 @pytest.mark.parametrize("step_size", [0, -1])

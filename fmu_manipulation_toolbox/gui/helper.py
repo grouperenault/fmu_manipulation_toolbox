@@ -1,26 +1,88 @@
 import logging
 import os
-
-from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QPushButton, QMessageBox, QTableView, QHeaderView,
-                               QMenu)
-from PySide6.QtGui import QDesktopServices, QIcon, QAction
-from PySide6.QtCore import Qt, Signal, QPoint, QDir, QUrl, QRect, QSize
-from PySide6.QtGui import QPixmap, QPainter, QColor, QImage, QGuiApplication
-
+from contextlib import contextmanager
 from pathlib import Path
 
+from PySide6.QtCore import QDir, QPoint, QRect, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QHeaderView,
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QTableView,
+)
+
+from fmu_manipulation_toolbox.assembly import AssemblyError
+from fmu_manipulation_toolbox.container.errors import FMUContainerError
 from fmu_manipulation_toolbox.gui.style import gui_style
-from fmu_manipulation_toolbox.operations import FMU
+from fmu_manipulation_toolbox.operations import FMU, FMUError, OperationError
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
+
+#: The errors of the toolbox: their text is written for the user (see `docs/developer/logging.md`).
+TOOLBOX_ERRORS = (OperationError, FMUError, AssemblyError, FMUContainerError)
+
+
+def exception_message(error: BaseException) -> str:
+    """Text of *error* for the log: its message for an error of the toolbox, prefixed by its type otherwise, so that
+    an unexpected `KeyError('x')` is not reduced to `'x'`."""
+    if isinstance(error, TOOLBOX_ERRORS):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
+
+
+# The application rounds the scale factor of the display down (RoundPreferFloor: 125 % and 150 % give 1): the widgets
+# keep their size in pixels, but on Windows Qt gives the fonts the DPI of the display (120, 144), so the texts
+# overflow their widgets. The fonts then get the DPI of a scale of 100 %: the interface is the one designed at 100 %.
+FONT_DPI_VARIABLE = "QT_FONT_DPI"
+BASE_DPI = 96
+
+
+def windows_display_dpi() -> int | None:
+    """DPI of the main display, as set by its scale on Windows (120 at 125 %); None when it cannot be read."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop\WindowMetrics") as key:
+            return int(winreg.QueryValueEx(key, "AppliedDPI")[0])
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+def font_dpi(display_dpi: int | None) -> int | None:
+    """The DPI given to the fonts for a display of *display_dpi*: the DPI of a scale of 100 % when the scale is
+    rounded down to 1 (from 100 % to 174 %); None otherwise (a scale of 200 %, for instance, doubles the fonts and
+    the widgets alike) or when the DPI of the display is unknown."""
+    if display_dpi is None or display_dpi / BASE_DPI >= 1.75:
+        return None
+    return BASE_DPI
+
+
+@contextmanager
+def fonts_of_a_scale_of_100_percent():
+    """While the application is created: on Windows, the fonts get the DPI of a scale of 100 % (see `font_dpi`),
+    unless the environment sets their DPI. Qt reads it when the application is created: it is then removed from the
+    environment, so that the processes started by the application keep their own rendering."""
+    dpi = font_dpi(windows_display_dpi()) if os.name == "nt" and FONT_DPI_VARIABLE not in os.environ else None
+    if dpi is None:
+        yield
+        return
+    os.environ[FONT_DPI_VARIABLE] = str(dpi)
+    try:
+        yield
+    finally:
+        del os.environ[FONT_DPI_VARIABLE]
 
 
 def get_fmu_icon_path(fmu: FMU, fmi_version: int | None) -> Path | None:
     """Return the path to the FMU model icon inside its extraction directory.
 
     The icon location depends on the FMI version:
-      - FMI 3.0: `terminalsAndIcons/icon.png`
-      - FMI 2.0 (or unknown): `model.png` at the FMU root
+      - FMI-3: `terminalsAndIcons/icon.png`
+      - FMI-2 (or unknown): `model.png` at the FMU root
 
     Args:
         fmu: The loaded FMU (uses its `tmp_directory`).
@@ -99,6 +161,19 @@ class LastDirectory:
         if filename:
             cls.update(filename)
         return filename
+
+    @classmethod
+    def get_save_file_name_and_filter(cls, parent=None, caption: str = "", filter: str = "",
+                                      selected_filter: str = "", default_name: str = "") -> tuple[str, str]:
+        """`get_save_file_name`, the filter *selected_filter* preselected; returns the file name and the filter
+        chosen."""
+        directory = cls.get()
+        if default_name:
+            directory = str(Path(directory) / default_name)
+        filename, chosen = QFileDialog.getSaveFileName(parent, caption, directory, filter, selected_filter)
+        if filename:
+            cls.update(filename)
+        return filename, chosen
 def device_pixel_ratio() -> float:
     """Return the device pixel ratio of the current screen (default 1.0)."""
     screen = QGuiApplication.primaryScreen()
@@ -219,7 +294,8 @@ def unlock_column_resize(table: QTableView):
 class Application(QApplication):
     def __init__(self, *args, **kwargs):
         self.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.RoundPreferFloor)
-        super().__init__(*args, **kwargs)
+        with fonts_of_a_scale_of_100_percent():
+            super().__init__(*args, **kwargs)
         if os.name == 'nt':
             import ctypes
             self.setWindowIcon(QIcon(str(Path(__file__).parent.parent / 'resources' / 'icon-round.png')))
@@ -313,7 +389,7 @@ class DropZoneWidget(QLabel):
             try:
                 file_path = event.mimeData().urls()[0].toLocalFile()
             except IndexError:
-                logger.error("Please select a regular file.")
+                logger.critical("Please select a regular file.")
                 return
             self.set_fmu(Path(file_path))
             event.accept()
@@ -341,7 +417,7 @@ class DropZoneWidget(QLabel):
             # the icon once the FMI version has been detected.
             self.set_image(get_fmu_icon_path(self.fmu, self.fmu.fmi_version))
         except Exception as e:
-            logger.error(f"Cannot load this FMU: {e}")
+            logger.critical(exception_message(e))
             self.set_image(None)
             self.fmu = None
 
@@ -465,43 +541,38 @@ class UnsavedChangesWindowMixin:
 
     def closeEvent(self, event):
         """Check for unsaved changes and display a confirmation dialog if necessary."""
-        # Check if there is a verification callable and call it
-        check_unsaved = getattr(self, '_check_unsaved_changes', None)
-        if check_unsaved and callable(check_unsaved):
-            if check_unsaved():
-                # Display the confirmation dialog
-                msg = QMessageBox(self)
-                msg.setIcon(QMessageBox.Icon.Warning)
-                msg.setWindowTitle("Unsaved changes")
-
-                # Use a custom message if available, otherwise use the default message
-                custom_message = getattr(self, '_unsaved_changes_message', None)
-                if custom_message:
-                    msg.setText(custom_message)
-                else:
-                    msg.setText("You have unsaved changes. Are you sure you want to quit?")
-
-                msg.setStandardButtons(
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-                )
-                msg.setDefaultButton(QMessageBox.StandardButton.No)
-
-                # Style the buttons
-                btn_yes = msg.button(QMessageBox.StandardButton.Yes)
-                btn_no = msg.button(QMessageBox.StandardButton.No)
-
-                btn_yes.setProperty("class", "removal")
-                btn_no.setProperty("class", "info")
-
-                btn_width = max(btn_yes.sizeHint().width(), btn_no.sizeHint().width(), 150)
-                btn_yes.setMinimumWidth(btn_width)
-                btn_no.setMinimumWidth(btn_width)
-
-                # If the user clicks "No", cancel the close event
-                if msg.exec() == QMessageBox.StandardButton.No:
-                    event.ignore()
-                    return
+        if not self._confirm_discard_changes():
+            event.ignore()
+            return
 
         # Accept the close event (default or if the user clicked "Yes")
         super().closeEvent(event)
+
+    def _confirm_discard_changes(self, text: str | None = None) -> bool:
+        """Whether to go on although there are unsaved changes: True when there are none, or the user says Yes.
+
+        Args:
+            text: Question of the dialog; `_unsaved_changes_message`, or the question of closing, by default.
+        """
+        check_unsaved = getattr(self, '_check_unsaved_changes', None)
+        if not (check_unsaved and callable(check_unsaved) and check_unsaved()):
+            return True
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle("Unsaved changes")
+        msg.setText(text or getattr(self, '_unsaved_changes_message', None)
+                    or "You have unsaved changes. Are you sure you want to quit?")
+        msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        msg.setDefaultButton(QMessageBox.StandardButton.No)
+
+        # Style the buttons
+        btn_yes = msg.button(QMessageBox.StandardButton.Yes)
+        btn_no = msg.button(QMessageBox.StandardButton.No)
+        btn_yes.setProperty("class", "removal")
+        btn_no.setProperty("class", "info")
+        btn_width = max(btn_yes.sizeHint().width(), btn_no.sizeHint().width(), 150)
+        btn_yes.setMinimumWidth(btn_width)
+        btn_no.setMinimumWidth(btn_width)
+
+        return msg.exec() != QMessageBox.StandardButton.No
 

@@ -1,7 +1,7 @@
 """Semantic checker (`OperationSemanticCheck`) and XSD checker (`OperationGenericCheck`).
 
-Each rule of the semantic checker comes from the text of FMI 2.0.5 (§2.2.7,
-§2.2.8) or FMI 3.0.2 (§2.4, §2.4.7, §2.4.8): one test per rule makes sure it is
+Each rule of the semantic checker comes from the text of FMI-2.0.5 (§2.2.7,
+§2.2.8) or FMI-3.0.2 (§2.4, §2.4.7, §2.4.8): one test per rule makes sure it is
 reported, and the descriptors of the Reference FMUs and of the FMUs of
 `tests/data`, which follow the standard, must not trigger any error.
 """
@@ -32,7 +32,13 @@ def fmi2(variables: str, structure: str = "") -> bytes:
             f'</fmiModelDescription>').encode()
 
 
-def fmi3(variables: str, structure: str = "") -> bytes:
+# The independent variable FMI-3 requires (§2.4.7.4), added by `fmi3()` unless `independent=False`.
+TIME_3 = '<Float64 name="time" valueReference="0" causality="independent" variability="continuous"/>'
+
+
+def fmi3(variables: str, structure: str = "", independent: bool = True) -> bytes:
+    if independent and 'causality="independent"' not in variables:
+        variables = TIME_3 + variables
     return (f'<fmiModelDescription fmiVersion="3.0" modelName="m" instantiationToken="{{x}}">'
             f'<CoSimulation modelIdentifier="m"/><ModelVariables>{variables}</ModelVariables>'
             f'<ModelStructure>{structure}</ModelStructure></fmiModelDescription>').encode()
@@ -63,10 +69,26 @@ def test_conforming_descriptors_have_no_error(name, descriptor):
 def test_conforming_minimal_descriptors():
     assert semantic_errors(fmi2(sv("u", 1, '<Real start="0"/>', causality="input") +
                                 sv("y", 2, causality="output"),
-                                '<Outputs><Unknown index="2" dependencies="1"/></Outputs>')) == []
+                                '<Outputs><Unknown index="2" dependencies="1"/></Outputs>'
+                                '<InitialUnknowns><Unknown index="2" dependencies="1"/></InitialUnknowns>')) == []
     assert semantic_errors(fmi3('<Float64 name="u" valueReference="1" causality="input" start="0"/>'
                                 '<Float64 name="y" valueReference="2" causality="output"/>',
-                                '<Output valueReference="2" dependencies="1"/>')) == []
+                                '<Output valueReference="2" dependencies="1"/>'
+                                '<InitialUnknown valueReference="2" dependencies="1"/>')) == []
+
+
+def test_initial_unknowns_leave_out_the_exact_outputs_and_the_clocked_ones():
+    """An output with initial="exact" has a start value: it is not an initial unknown. Clocks and clocked variables
+    have no value in Initialization Mode: the Reference FMUs (Clocks) do not list them."""
+    assert semantic_errors(fmi2(sv("y", 1, '<Real start="0"/>', causality="output", initial="exact"),
+                                '<Outputs><Unknown index="1"/></Outputs>')) == []
+    assert semantic_errors(fmi3('<Float64 name="y" valueReference="1" causality="output" initial="exact" start="0"/>'
+                                '<Clock name="c" valueReference="2" causality="output" '
+                                'intervalVariability="triggered"/>'
+                                '<Int32 name="k" valueReference="3" causality="output" variability="discrete" '
+                                'clocks="2"/>',
+                                '<Output valueReference="1"/><Output valueReference="2"/>'
+                                '<Output valueReference="3"/>')) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -82,6 +104,12 @@ def test_conforming_minimal_descriptors():
      "Name 'y' is used by several variables or aliases"),
     (fmi3('<Float64 name="x" valueReference="1"/><Float64 name="y" valueReference="1"/>'),
      "valueReference 1 is used by 'x' and 'y'"),
+    # exactly one independent variable (FMI-3 only)
+    (fmi3('<Float64 name="y" valueReference="1" causality="output"/>', '<Output valueReference="1"/>',
+          independent=False),
+     "Exactly one variable must have causality='independent', none has"),
+    (fmi3(TIME_3 + '<Float64 name="t2" valueReference="1" causality="independent" variability="continuous"/>'),
+     "Exactly one variable must have causality='independent', found: time, t2"),
     # causality / variability
     (fmi2(sv("p", 1, '<Real start="1"/>', causality="parameter", variability="continuous")),
      "causality='parameter' and variability='continuous' cannot be combined"),
@@ -123,6 +151,18 @@ def test_conforming_minimal_descriptors():
     (fmi2(sv("x", 1), '<Outputs><Unknown index="1"/></Outputs>'), "<Outputs> lists 'x', which is not an output"),
     (fmi3('<Float64 name="x" valueReference="1"/>', '<ContinuousStateDerivative valueReference="1"/>'),
      "<ContinuousStateDerivative> lists 'x', which has no derivative attribute"),
+    # initial unknowns
+    (fmi2(sv("y", 1, causality="output"), '<Outputs><Unknown index="1"/></Outputs>'),
+     "Output 'y' is not listed in <InitialUnknowns> (initial='calculated')"),
+    (fmi3('<Float64 name="y" valueReference="1" causality="output" initial="approx" start="0"/>',
+          '<Output valueReference="1"/>'),
+     "Output 'y' is not listed in <InitialUnknown> (initial='approx')"),
+    (fmi2(sv("y", 1, '<Real start="0"/>', causality="output", initial="exact"),
+          '<Outputs><Unknown index="1"/></Outputs><InitialUnknowns><Unknown index="1"/></InitialUnknowns>'),
+     "<InitialUnknowns> lists 'y', which has initial='exact'"),
+    (fmi3('<Float64 name="y" valueReference="1" causality="output" initial="exact" start="0"/>',
+          '<Output valueReference="1"/><InitialUnknown valueReference="1"/>'),
+     "<InitialUnknown> lists 'y', which has initial='exact'"),
     (fmi2(sv("y", 1, causality="output"), '<Outputs><Unknown index="1" dependencies="4"/></Outputs>'),
      "dependency '4' does not refer to a variable"),
     (fmi3('<Float64 name="u" valueReference="1" causality="input" start="0"/>'
@@ -133,6 +173,11 @@ def test_conforming_minimal_descriptors():
 def test_rule_is_reported(descriptor, message):
     errors = semantic_errors(descriptor)
     assert any(message in error for error in errors), errors
+
+
+def test_independent_variable_is_optional_in_fmi2():
+    """FMI-2 §2.2.7: without an independent variable, `time` is implicit."""
+    assert semantic_errors(fmi2(sv("u", 1, '<Real start="0"/>', causality="input"))) == []
 
 
 def test_clocks_have_no_start_rule():

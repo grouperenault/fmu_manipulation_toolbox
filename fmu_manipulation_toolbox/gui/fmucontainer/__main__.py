@@ -4,24 +4,42 @@ FMU Container Builder – Main window.
 Main application interface for building FMU containers composing multiple FMUs.
 """
 
+import argparse
 import logging
 import sys
 from importlib.util import find_spec
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QWidget, QSplitter, QVBoxLayout, QHBoxLayout,
-    QPushButton, QCheckBox, QRadioButton, QButtonGroup, QFrame,
-    QMenu, QWidgetAction, QMainWindow, QMessageBox
+    QButtonGroup,
+    QCheckBox,
+    QFrame,
+    QHBoxLayout,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
 )
 
-from fmu_manipulation_toolbox.gui.helper import Application, UnsavedChangesWindowMixin, LastDirectory
+from fmu_manipulation_toolbox.gui.helper import (
+    Application,
+    LastDirectory,
+    UnsavedChangesWindowMixin,
+    exception_message,
+)
 from fmu_manipulation_toolbox.gui.log import GuiLogHandler, LogStatusBar, RunTask, window_log_context
+from fmu_manipulation_toolbox.simulink import matlab_name
 
+from .assembly_io import AssemblyIOMixin
 from .graph import NodeGraphWidget, NodeItem
 from .tree import NodeTreePanel
-from .assembly_io import AssemblyIOMixin
-
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
 
@@ -42,37 +60,34 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
         splitter.addWidget(self._tree)
         splitter.setSizes([600, 400])
 
-        self._load_button = QPushButton("Load FMU Container")
-        self._import_button = QPushButton("Import")
-        self._export_button = QPushButton("Export as JSON")
-        self._save_button = QPushButton("Save as FMU Container")
+        self._load_button = QPushButton("Load")
+        self._load_button.setToolTip("Open an FMU container (.fmu) or an assembly file (.json, .csv, .ssp)")
+        self._load_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Open))
+        self._save_button = QPushButton("Save")
+        self._save_button.setToolTip("Save as an FMU container (.fmu), an SSP file (.ssp), a JSON description "
+                                        "(.json) or a MATLAB script building a Simulink model (.m)")
+        self._save_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
+        # Format of the last Save of the session (B2): FMU Container at first.
+        self._save_format = ".fmu"
         self._exit_button = QPushButton("Exit")
         self._save_button.setProperty("class", "save")
-        self._export_button.setProperty("class", "save")
         self._load_button.setProperty("class", "quit")
-        self._import_button.setProperty("class", "quit")
         self._exit_button.setProperty("class", "quit")
 
         btn_width = max(
             self._load_button.sizeHint().width(),
-            self._import_button.sizeHint().width(),
-            self._export_button.sizeHint().width(),
             self._save_button.sizeHint().width(),
             self._exit_button.sizeHint().width(),
             150,
         )
         for button in (
             self._load_button,
-            self._import_button,
-            self._export_button,
             self._save_button,
             self._exit_button,
         ):
             button.setMinimumWidth(btn_width)
 
         self._load_button.clicked.connect(self._on_load_clicked)
-        self._import_button.clicked.connect(self._on_import_clicked)
-        self._export_button.clicked.connect(self._on_export_clicked)
         self._save_button.clicked.connect(self._on_save_clicked)
         self._exit_button.clicked.connect(self.close)
 
@@ -144,10 +159,8 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
         button_bar = QHBoxLayout()
         button_bar.addWidget(self._config_button)
         button_bar.addStretch(1)
-        button_bar.addWidget(self._load_button)
-        button_bar.addWidget(self._import_button)
         button_bar.addWidget(self._exit_button)
-        button_bar.addWidget(self._export_button)
+        button_bar.addWidget(self._load_button)
         button_bar.addWidget(self._save_button)
 
         main_layout = QVBoxLayout()
@@ -197,9 +210,10 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
         if checked:
             try:
                 from fmu_manipulation_toolbox.assistant import McpUnavailableError
+
                 from .mcp_bridge import McpServerController
             except ImportError as e:
-                self._ai_assistant_error(f"Cannot load MCP support: {e}")
+                self._ai_assistant_error(f"Cannot load the MCP support: {e}.")
                 return
             try:
                 if self._mcp_controller is None:
@@ -208,14 +222,14 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
                     self._mcp_controller.error.connect(self._ai_assistant_error)
                     # Only once the server really listens: starting it is not enough.
                     self._mcp_controller.ready.connect(
-                        lambda url: logger.info(f"AI Assistant enabled — connect your MCP client to {url}"))
+                        lambda url: logger.info(f"AI Assistant enabled: connect your MCP client to '{url}'."))
                 self._mcp_controller.start()
             except McpUnavailableError as e:
                 self._ai_assistant_error(str(e))
             except OSError as e:
                 self._ai_assistant_error(str(e))
             except Exception as e:  # noqa: BLE001
-                self._ai_assistant_error(f"Cannot start AI Assistant: {e}")
+                self._ai_assistant_error(f"Cannot start the AI Assistant: {exception_message(e)}.")
         else:
             if self._mcp_controller is not None:
                 self._mcp_controller.stop()
@@ -227,7 +241,7 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
         Always runs on the Qt main thread (direct calls, or queued via the
         controller's ``error`` signal).
         """
-        logger.error(message)
+        logger.critical(message)
         # Reverting to Off also stops the server via the toggled handler.
         self._ai_off_radio.setChecked(True)
         msg = QMessageBox(self)
@@ -260,7 +274,7 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
         GuiLogHandler.install().set_window_verbose(self, bool(state))
         if state:
             with window_log_context(self):
-                logger.debug("Verbose mode enabled")
+                logger.debug("Verbose mode enabled.")
 
     def _on_node_added_update_dir(self, node: NodeItem):
         """Track the directory of the last FMU added to the scene."""
@@ -271,61 +285,106 @@ class MainWindow(AssemblyIOMixin, UnsavedChangesWindowMixin, QMainWindow):
     # UI event handlers
     # ──────────────────────────────────────────────────────────────────
 
-    def _on_load_clicked(self):
-        input_path = LastDirectory.get_open_file_name(self, "Load FMU Container", "FMU (*.fmu)")
-        if not input_path:
-            logger.info("Load cancelled")
-            return
+    #: Filters of the Load dialog: every format first.
+    OPEN_FILTERS = ("FMU containers and assembly files (*.fmu *.json *.csv *.ssp);;FMU container (*.fmu);;"
+                    "JSON (*.json);;CSV (*.csv);;SSP (*.ssp)")
 
-        RunTask(self.load_container_fmu, input_path, parent=self, title="Loading FMU Container")
+    def _on_load_clicked(self):
+        """Load: an FMU container is loaded, an assembly file imported, after the extension (`open_file`)."""
+        if not self._confirm_discard_changes("You have unsaved changes. Are you sure you want to load another file?"):
+            logger.info("Load cancelled.")
+            return
+        input_path = LastDirectory.get_open_file_name(self, "Load", self.OPEN_FILTERS)
+        if not input_path:
+            logger.info("Load cancelled.")
+            return
+        self.open_file(input_path)
+
+    #: Formats of Save: filter of the dialog => extension. CSV is not offered (B5).
+    SAVE_FORMATS = {"FMU Container (*.fmu)": ".fmu", "SSP (*.ssp)": ".ssp", "JSON (*.json)": ".json",
+                    "MATLAB script for Simulink (*.m)": ".m"}
+
+    @classmethod
+    def save_target(cls, path: str, chosen_filter: str) -> tuple[str, str]:
+        """The file and the format (its extension) of a Save: the extension typed when it is a format of
+        `SAVE_FORMATS`, otherwise the format of the filter chosen, its extension appended."""
+        suffix = Path(path).suffix.lower()
+        if suffix in cls.SAVE_FORMATS.values():
+            return path, suffix
+        suffix = cls.SAVE_FORMATS.get(chosen_filter, ".fmu")
+        return path + suffix, suffix
+
+    def _on_save_clicked(self):
+        """Save: FMU container, SSP, JSON or MATLAB script, after the extension or the filter chosen."""
+        selected = next(name for name, suffix in self.SAVE_FORMATS.items() if suffix == self._save_format)
+        root_name = Path(self._tree.root.text()).with_suffix(self._save_format).name
+        if self._save_format == ".m":       # the name of a MATLAB script is a MATLAB identifier
+            root_name = matlab_name(self._tree.root.text()) + ".m"
+        output_path, chosen = LastDirectory.get_save_file_name_and_filter(
+            self, "Save", ";;".join(self.SAVE_FORMATS), selected, default_name=root_name)
+        if not output_path:
+            logger.info("Save cancelled.")
+            return
+        output_path, self._save_format = self.save_target(output_path, chosen)
+        if self._save_format == ".ssp":
+            RunTask(self.save_as_ssp, output_path, parent=self, title="Saving as SSP")
+        elif self._save_format == ".json":
+            RunTask(self.save_as_json, output_path, parent=self, title="Saving as JSON")
+        elif self._save_format == ".m":
+            RunTask(self.save_as_simulink, output_path, parent=self, title="Saving as MATLAB script")
+        else:
+            RunTask(self.save_as_fmu, output_path, self._fmi_group.checkedId(), self._datalog_checkbox.isChecked(),
+                    parent=self, title="Saving as FMU")
+
+    def load_file(self, input_path: str):
+        """Load an FMU container (Load of a `.fmu` file)."""
+        if not RunTask(self.load_container_fmu, input_path, parent=self, title="Loading FMU Container").succeeded:
+            return  # the scene is unchanged
         # Re-assert the container's own directory: loading may have updated
         # LastDirectory to the (extracted) FMUs' sub-directory instead.
         LastDirectory.update(input_path)
         self._dirty = False
 
-    def _on_import_clicked(self):
-        input_path = LastDirectory.get_open_file_name(
-            self, "Import Assembly",
-            "Assembly files (*.json *.csv *.ssp);;JSON (*.json);;CSV (*.csv);;SSP (*.ssp)",
-        )
-        if not input_path:
-            logger.info("Import cancelled")
-            return
-
-        RunTask(self.import_assembly_file, input_path, parent=self, title="Importing Assembly")
+    def import_file(self, input_path: str):
+        """Import a JSON, CSV or SSP assembly file (Load of such a file)."""
+        if not RunTask(self.import_assembly_file, input_path, parent=self, title="Importing Assembly").succeeded:
+            return  # the scene is unchanged
         # Re-assert the imported file's own directory: importing adds FMU nodes
         # that may live in a different (sub)directory, which would otherwise
         # overwrite LastDirectory via _on_node_added_update_dir.
         LastDirectory.update(input_path)
         self._dirty = True
 
-    def _on_export_clicked(self):
-        root_name = Path(self._tree.root.text()).with_suffix(".json").name
-        output_path = LastDirectory.get_save_file_name(self, "Save container configuration", "JSON (*.json)",
-                                                        default_name=root_name)
-        if not output_path:
-            logger.info("Save cancelled")
-            return
+    def open_file(self, input_path: str):
+        """Open a file (Load, or the command line): an FMU container is loaded, an assembly file is imported."""
+        path = Path(input_path)
+        if not path.is_file():
+            logger.critical(f"Cannot open '{input_path}': file not found.")
+        elif path.suffix.lower() == ".fmu":
+            self.load_file(input_path)
+        elif path.suffix.lower() in (".json", ".csv", ".ssp"):
+            self.import_file(input_path)
+        else:
+            logger.critical(f"Cannot open '{input_path}': expected an FMU container (.fmu) or an assembly file "
+                         f"(.json, .csv, .ssp).")
 
-        RunTask(self.save_as_json, output_path, parent=self, title="Saving as JSON")
 
-    def _on_save_clicked(self):
-        root_name = Path(self._tree.root.text()).with_suffix(".fmu").name
-        output_path = LastDirectory.get_save_file_name(self, "Save FMU container", "FMU (*.fmu)",
-                                                        default_name=root_name)
-        if not output_path:
-            logger.info("Save cancelled")
-            return
-
-        fmi_version = self._fmi_group.checkedId()
-        datalog = self._datalog_checkbox.isChecked()
-        RunTask(self.save_as_fmu, output_path, fmi_version, datalog,
-                parent=self, title="Saving as FMU")
+def parse_arguments(arguments: list[str]) -> argparse.Namespace:
+    """Command line of `fmucontainer-gui` (without the program name)."""
+    parser = argparse.ArgumentParser(prog="fmucontainer-gui", description="FMU Container Builder.")
+    parser.add_argument("file", nargs="?",
+                        help="file to open: an FMU container (.fmu) or an assembly file (.json, .csv, .ssp)")
+    return parser.parse_args(arguments)
 
 
 def main():
     application = Application(sys.argv)
+    # Qt has removed its own options from arguments().
+    arguments = parse_arguments(application.arguments()[1:])
     application.window = MainWindow()
+    if arguments.file:
+        # Once the event loop runs, so that the main window is drawn under the progress dialog.
+        QTimer.singleShot(0, lambda: application.window.open_file(arguments.file))
     sys.exit(application.exec())
 
 

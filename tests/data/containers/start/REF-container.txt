@@ -1,11 +1,11 @@
-# Version 7
-# Container flags <MT> <Profiling> <Sequential>
-0 0 0
+# Version 11
+# Container flags <MT> <Profiling> <Sequential> <MT_THRESHOLD_US> <ME_SOLVER>
+0 0 0 50 0
 # Internal time step in seconds
 0.1
 # NB of embedded FMU's
 1 0
-slx.fmu 2 0
+slx.fmu 2 0 0
 G
 {6853134c-427d-44a3-ac7a-36eca9552797}
 # Initialization order of the embedded FMU's
@@ -195,5 +195,5 @@ G
 0
 # Reset trigger of slx.fmu: <LOCAL_OFFSET>
 -1
-# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> [<FMU_VR> <VR>]
+# importer CLOCKS: <FMU_INDEX> <NB> <FMU_VR> <VR> <VARIABILITY> <INTERVAL> <SHIFT> [...]
 0 0

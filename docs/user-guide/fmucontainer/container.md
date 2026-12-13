@@ -24,7 +24,8 @@ The `fmucontainer` command creates a FMU, named Container, from a description fi
   step of the built-in solver. When it is not given, it is deduced from the embedded FMU's (see
   [Default time step](#default-time-step)).
 - optional features
-  - *multi-threading*: each embedded FMU will use its own thread to parallelize `doStep()` operation.  
+  - *multi-threading*: the embedded FMU's whose `doStep()` is long enough are stepped by worker threads, in
+    parallel (see [Multi-Threading](#multi-threading)).
   - *profiling*: performance indicators can be calculated by the container to help to identify the bottlenecks among 
     the embedded FMU's.
   - *reset_ports*: each embedded FMU gets a `container.reset` input; when it is true, the container resets the FMU
@@ -50,7 +51,21 @@ The `fmucontainer` command creates a FMU, named Container, from a description fi
 
   When *auto_input* or *auto_output* exposes a port whose name is already used by an input or an output of the
   container, the port is exposed as `<fmu>.<port>` instead (e.g. `bb_position-1.position1`), so that every
-  variable of the container keeps a distinct name.
+  variable of the container keeps a distinct name. *auto_local* and *auto_parameter* always expose a port as
+  `<fmu>.<port>`. In these names, `<fmu>` is the name of the FMU, or of the instance, without `.fmu` and **in
+  lowercase**: the port `Disc.MaxTemperature` of the instance `BrakeRear.fmu` is exposed as
+  `brakerear.Disc.MaxTemperature`. An explicit `input` or `output` rule gives a port any other name.
+
+  Clocks and clocked variables (attribute `clocks`) are never exposed: the container has no clocked partition on its
+  interface. Exposing one explicitly (JSON, SSP, API) is reported as an error and the port is left out, the build goes
+  on; *auto_input*, *auto_output* and *auto_local* leave them out (a warning is issued for the inputs and the
+  outputs). They can only be linked between embedded FMUs.
+  A time-based input clock (`intervalVariability` `constant`, `fixed`, `tunable`, `changing` or `countdown`) that is
+  not linked is scheduled by the container, from its interval and shift: its first tick is at the start time plus its
+  shift (FMI-3 §2.2.8.2). A `triggered` input clock that is not linked never ticks.
+  The clocked variables are not exchanged in the Initialization Mode: FMI-3 allows it (2.2.7.2), but many FMUs refuse
+  it. The local variable of a link between clocked variables keeps 0 (or empty) until the first tick of its clock, and
+  the clocked input it feeds keeps its own start value meanwhile; the datalog shows these values.
 
 Some of these parameters can be defined by Command Line Interface or by the input files.
 
@@ -59,12 +74,14 @@ To rebuild as a container an assembly of FMUs made in Simulink, see
 
 ## Default time step
 
-When no time step is given, the container deduces it from the `stepSize` of the embedded FMU's
-(`<DefaultExperiment>` of their `modelDescription.xml`):
+When no time step is given, the container deduces it from the step size of the embedded FMU's: the
+`fixedInternalStepSize` of `<CoSimulation>` for an FMI-3 FMU, else the `stepSize` of `<DefaultExperiment>` of
+their `modelDescription.xml`:
 
-- the FMU's which cannot handle a variable communication step size impose their step: the container step is
-  their **least common multiple**, computed exactly (`0.1` and `0.25` give `0.5`, `0.2` and `0.3` give `0.6`);
-- if all FMU's handle a variable step size, the container step is the largest of their step sizes;
+- the FMU's which declare a `fixedInternalStepSize` (FMI-3) or cannot handle a variable communication step size
+  impose their step: the container step is their **least common multiple**, computed exactly (`0.1` and `0.25`
+  give `0.5`, `0.2` and `0.3` give `0.6`);
+- if no FMU imposes its step, the container step is the largest of their step sizes;
 - FMU's without `stepSize` are ignored; if none declares one, the step is `0.1` second.
 
 When the time step is given, a warning is reported for each FMU with a fixed step that does not divide it.
@@ -82,8 +99,45 @@ parent at 0.01 s and a sub-container at 0.02 s — the container behaves like an
 - the internal step is made by the call of the importer that reaches its end, and the container is at the end of
   every communication step.
 
+An FMI-3 container declares its time step in the `fixedInternalStepSize` attribute of `<CoSimulation>`, even
+with the `TS_MULTIPLIER` input: the internal steps then stay on the grid of the time step. An FMI-3 sub-container
+thus imposes its step on its parent (see [Default time step](#default-time-step)).
+
 This makes it possible to gather FMU's of different rates in sub-containers of different steps, the parent at the
 fastest rate (see [One sub-container per sample time](../../examples/simulink-to-container.md#one-sub-container-per-sample-time)).
+
+## Termination requested by an embedded FMU
+
+When an embedded FMU asks to terminate the simulation (`terminateSimulation` of FMI-3, or `fmi2Discard` with
+`fmi2Terminated` of FMI-2), the container stops at the time reached and tells its importer:
+
+- FMI-3 container: `fmi3DoStep` returns `terminateSimulation = true`, with the time reached in `lastSuccessfulTime`;
+- FMI-2 container: `fmi2DoStep` returns `fmi2Discard`, then `fmi2GetBooleanStatus(fmi2Terminated)` is true and
+  `fmi2GetRealStatus(fmi2LastSuccessfulTime)` gives the time reached.
+
+The time reached is the end of the internal step of the container in which the request came, even when the FMU
+that asked to terminate did not complete this step (FMI-2 `fmi2Discard`): it is the time of the other embedded
+FMUs and of the outputs read by the importer. The rest of the communication step is not done, and a further step is
+refused: the importer ends the simulation.
+
+## Debug logging
+
+In the debug mode (`loggingOn` of `fmi2Instantiate` / `fmi3Instantiate*`, `debug_logging=True` of FMPy, or
+`fmi2SetDebugLogging` / `fmi3SetDebugLogging`), the container logs the details of its configuration and of its
+execution, and passes the debug mode on to its embedded FMUs, including the nested containers.
+
+It also traces every FMI call it makes to the embedded FMUs, with the log category `logFmiCalls`: one message
+before the call, with its inputs, and one after it, with its status and its outputs:
+
+```
+t=0.10000000000000001 'sine.fmu' > fmi2DoStep(currentCommunicationPoint=0.10000000000000001, communicationStepSize=0.01, noSetFMUStatePriorToCurrentPoint=1)
+t=0.10000000000000001 'sine.fmu' < fmi2DoStep: status=fmi2OK
+```
+
+`t=` is the time of the container, and the trace of a nested container is prefixed with its FMU name. A message is
+limited to 4096 characters: a longer one is cut and ends with `...`. The trace is verbose (two messages per call):
+filter the category `logFmiCalls` in the logger of the importer to keep only the other messages. See
+[FMI call trace](../../developer/native-runtime.md#fmi-call-trace) for the details.
 
 ## Sequential mode
 
@@ -117,6 +171,14 @@ initialized with the outputs of `A`, then `C` with the outputs of `B`.
   initialization.
 - The [reset of an embedded FMU](container-reset.md) initializes it again with the current values of its inputs,
   without propagation to the other FMU's.
+- The start values, then the values set by the importer of the container, are set **before** `fmi2SetupExperiment`
+  of an FMI-2 FMU (an FMU may use its parameters there, as the XCP service of
+  [FMI-LS-XCP](ls-xcp.md#configuration-mode)): the values set by the importer prevail over the start values.
+- The structural parameters exposed by the container are set in the *Configuration Mode* of their FMU, see
+  [FMI-LS-XCP](ls-xcp.md#configuration-mode).
+- A value set on the container (`fmi*Set*`) is kept by the container and given to the embedded FMU when it needs it:
+  before its next step, when it leaves its *Initialization Mode*, or when one of its variables is read. If the
+  embedded FMU refuses the value, the error is reported by that call, not by `fmi*Set*`.
 
 The FMI calls are detailed in [Initialization FMI Sequence](../../developer/init-fmi-sequence.md).
 
@@ -135,13 +197,17 @@ The `fmucontainer` command supports the following options:
 | `-container filename[:step_size]`   | *(required)*   | Description file for the container (`.csv`, `.json`, or `.ssp`). The optional `:step_size` suffix sets the internal time step (in seconds) when using `.json`or `.ssp`. Can be specified multiple times to build several containers. |
 | `-fmu-directory path`               | `.`            | Directory containing the source FMUs and used to generate the containers.                                                                                                                                                            |
 | `-fmi {2\|3}`                       | `2`            | FMI version for the container interface. Only `2` or `3` is supported.                                                                                                                                                               |
-| `-mt`                               | off            | Enable multi-threaded mode: each embedded FMU runs in its own thread.                                                                                                                                                                |
+| `-mt`                               | off            | Enable multi-threaded mode: the embedded FMUs whose step is long enough run on worker threads. See [Multi-Threading](#multi-threading).                                                                                             |
+| `-mt-threshold seconds`             | `5e-05`        | Multi-threaded mode: an embedded FMU gets a thread when its mean `doStep()` takes at least this duration, measured over the first 20 steps.                                                                                       |
+| `-me-solver {euler\|rk4}`           | `euler`        | Solver of the Model-Exchange FMUs of each container that does not give one (`me_solver`); the description prevails. See [Model-Exchange support](#model-exchange-support).                                                          |
 | `-sequential`                       | off            | Use sequential mode to schedule embedded FMUs.                                                                                                                                                                                       |
 | `-profile`                          | off            | Enable profiling mode to monitor `doStep()` performance of each embedded FMU.                                                                                                                                                        |
 | `-vr`                               | off            | Add a `TS_MULTIPLIER` input port to the container, allowing dynamic control of the step size.                                                                                                                                        |
 | `-reset-ports`                      | off            | Add a `container.reset` input to each embedded FMU, to reset it during the simulation. See [Reset of Embedded FMUs](container-reset.md).                                                                                            |
 | `-datalog`                          | off            | Log input, output, and local variables of the container into a CSV file.                                                                                                                                                             |
-| `-dump-json`                        | off            | Dump a JSON description file for each container.                                                                                                                                                                                     |
+| `-dump-json` (or `-dump`)           | off            | Dump a JSON description file for each container (`<input>-dump.json`).                                                                                                                                                               |
+| `-dump-ssp`                         | off            | Dump an SSP file for each container (`<input>-dump.ssp`): see [SSP export](#ssp-export).                                                                                                                                             |
+| `-simulink FILE.m`                  | off            | Also write a MATLAB script `FILE.m` that builds the Simulink model `FILE_model.slx` with FMU blocks: see [Simulink export](#simulink-export).                                                                                        |
 | `-no-auto-input`                    | auto           | Disable automatic exposure of unconnected input ports from embedded FMUs.                                                                                                                                                            |
 | `-no-auto-output`                   | auto           | Disable automatic exposure of unconnected output ports from embedded FMUs.                                                                                                                                                           |
 | `-no-auto-link`                     | auto           | Disable automatic linking of ports with matching names and types.                                                                                                                                                                    |
@@ -155,7 +221,7 @@ The `fmucontainer` command supports the following options:
 fmucontainer -container assembly.csv:0.001 -fmu-directory ./my_fmus -fmi 3 -mt -profile
 ```
 
-This command builds an FMI-3.0 container from `assembly.csv` with a 1 ms time step, multi-threading enabled,
+This command builds an FMI-3 container from `assembly.csv` with a 1 ms time step, multi-threading enabled,
 and profiling active. The source FMUs are located in the `./my_fmus` directory.
 
 ![Routing](routing.png "Routing table")
@@ -202,6 +268,12 @@ Note: the optional `:0.1` suffix means the timestep should be `0.1` second.
 fmucontainer -container container.json
 ```
 
+The options of a container are keys of its JSON object: `step_size`, `mt`, `profiling`, `sequential`, `auto_link`,
+`auto_input`, `auto_output`, `auto_parameter`, `auto_local`, `ts_multiplier`, `reset_ports`, `mt_threshold`
+(seconds, see [Multi-Threading](#multi-threading)), and `me_solver` (`"euler"` or `"rk4"`, see
+[Model-Exchange support](#model-exchange-support)); `mt_threshold` and `me_solver` are written by `-dump` only when
+they are not the default.
+
 ### Embedding the same FMU several times
 
 Each embedded FMU is designated by its name in the `link`, `input`, `output`, `start` and `drop` blocks. Usually,
@@ -232,8 +304,9 @@ own name, and its file in the optional `path` block:
   needs no `path` block.
 
 ## SSP Input file
- 
-This feature is still alpha. User interface may change in the future.
+
+SSP files are read, and written (see [SSP export](#ssp-export)). What the container cannot honour is refused or
+reported, never ignored silently (see below).
 
 The following command 
 ```
@@ -245,10 +318,222 @@ will generate an FMU container :
 1. extract FMU's from the SSP file
 2. build a container accordingly to the SSP
 
-Note: the optional `:0.1` suffix means the timestep should be `0.1` second.
+Note: the optional `:0.1` suffix means the timestep should be `0.1` second. SSP has no step size of its own: without
+the suffix, it is derived from the embedded FMUs, as for any container.
 
-Several components of the SSP may share one FMU source: each of them is embedded as an
-[instance](#embedding-the-same-fmu-several-times) of that FMU (`model.fmu`, then `model-1.fmu`...).
+SSP 1.0 and SSP 2.0 files are read (both versions share the same XML namespace).
+
+- **FMU names**: each component is embedded under its own name, `<component name>.fmu`. Several components may share
+  one FMU source: each of them is an [instance](#embedding-the-same-fmu-several-times) of that FMU.
+- **FMU files**: the FMUs are extracted keeping their path inside the archive (`resources/...`), so two FMUs with
+  the same file name in different directories are both kept. A `source` outside the archive (absolute path, or
+  `..`) is refused.
+- **Systems**: a system inside a system becomes a nested container.
+- **Connections**: a connection between two components is a link; a connection between a connector of the system
+  and a component exposes an input (an input or a parameter of the FMU) or an output of the container. Each
+  connection is checked against the FMUs: the connector must be a variable of the FMU (or an FMI-3 alias), of a
+  causality that fits its end. A connector of the system that no connection uses is not exposed.
+- **Components without `source`**: SSP 2.0 allows a component without implementation. Such a component is
+  ignored, with a warning, together with the connections, wires and parameter values attached to it: an assembly
+  whose FMUs are not all available can still be opened.
+- **Geometry**: the [Container Builder](gui-usage.md#importing-an-assembly-file) places the nodes after the
+  `ElementGeometry` of their components. The geometry takes no part in the container.
+
+### Parameter values
+
+The values of the `ParameterBindings` of components and systems become **start values** of the variables of the
+embedded FMUs, as the `start` block of a [JSON description](#json-input-file); the parameters are not exposed for
+all that (use `auto_parameter` for that).
+
+- **Sources**: values inline (`ssv:ParameterSet` in `ParameterValues`), an `.ssv` file of the archive, or an `.ssv`
+  file inside the FMU of the component (`sourceBase="component"`). A source outside the archive, or of another type
+  than `application/x-ssp-parameter-set`, is refused.
+- **Names**: on a component, the name of a variable of its FMU. On a system, the name of one of its connectors —
+  the value goes, through the connections, to the FMU variables connected to it — or a hierarchical name,
+  `element.variable` (`sub.engine.k` through a sub-system). The `prefix` of a binding is prepended to the names of
+  its source.
+- **Priority**, as in the SSP standard: a later binding overrides an earlier one of the same element, and the
+  bindings of a system override those of its elements.
+- **Values**: `Real`/`Float32`/`Float64`, integers, `Boolean`, `String`, and `Enumeration`, given by the name of
+  its item and converted with the type definition of the FMU.
+- A name that matches no variable is ignored, with a warning. A value for a variable that cannot be parameterized
+  (a constant, or a variable computed by the FMU: neither an input nor an `initial` `exact` or `approx`) is
+  refused, as a binary value or a value in another unit than its variable.
+
+### Default experiment
+
+The `startTime` and `stopTime` of the `DefaultExperiment` of the SSP become those of the default experiment of the
+container. They are not part of the JSON description, nor kept by the Container Builder.
+
+### Refused constructions
+
+The container cannot apply these SSP constructions, which change the values exchanged: reading the file fails with
+a message naming the element.
+
+| Construction | Why |
+|---|---|
+| Component of another `type` than an FMU (`application/x-ssp-definition`, `application/x-ssp-package`) | Only FMUs are embedded |
+| Connection transformation (`LinearTransformation`, `BooleanMappingTransformation`, `IntegerMappingTransformation`, `EnumerationMappingTransformation`) | The container does not transform the values it routes |
+| `ParameterMapping` | It renames and may transform the parameter values |
+| Connection through a `SignalDictionaryReference` | Signal dictionaries are not supported |
+| Connected connectors of different units (unless `suppressUnitConversion="true"`) | SSP implies a unit conversion; units with the same definition in `ssc:Units` are the same unit |
+
+A signal dictionary that no connection uses changes nothing: it is only reported with a warning.
+
+### Validation
+
+`SystemStructure.ssd` is validated against the SSP 2.0.1 schema (which also accepts SSP 1.0 files). Each validation
+error is a warning, and the file is read if the reader understands it.
+
+### SSP export
+
+An assembly is written as an SSP file by `fmucontainer -dump-ssp`, by **Save** (SSP) in the
+[Container Builder](gui-usage.md#actions), or by `Assembly.write_ssp()`. The file is read back into the same
+container, and other tools see the whole system.
+
+- **Systems and components**: each container is a system, each embedded FMU a component named after its file
+  (without `.fmu`). The FMUs are copied into the archive under `resources/`; components sharing one FMU (instances)
+  share one file.
+- **Routing resolved**: the links and exposed ports added by `auto_link`, `auto_input`, `auto_output`,
+  `auto_parameter` and `auto_local` are computed (without building) and written as connections, like the explicit
+  ones. A sub-container is resolved first. The FMUs must therefore be readable when exporting.
+- **Connectors**: the variables used by the routing and the start values, with their kind, their type and their
+  unit. A connection between different units carries `suppressUnitConversion="true"`: the container does not
+  convert.
+- **Start values**: a `ParameterBindings` with an inline parameter set on each component.
+- **Architecture wires** and **geometry** (the positions of the nodes in the Container Builder).
+- **Start and stop times**: in `DefaultExperiment`.
+- **Options of each container**, and its dropped ports, in an annotation of its system — SSP has no step size:
+
+```xml
+<ssd:Annotations>
+  <ssc:Annotation type="fmu_manipulation_toolbox.container">
+    <fc:Container xmlns:fc="urn:fmu_manipulation_toolbox:container:1" formatVersion="1"
+                  stepSize="0.01" mt="false" profiling="false" sequential="false"
+                  autoLink="false" autoInput="false" autoOutput="false" autoParameter="false" autoLocal="false"
+                  tsMultiplier="false" resetPorts="false">
+      <fc:Drop element="bb_position" connector="position1"/>
+    </fc:Container>
+  </ssc:Annotation>
+</ssd:Annotations>
+```
+
+The `auto*` options are written `false`, the routing being explicit. When the file is read, the options of the
+annotation **prevail** over those of the command line (a message says so); a file without annotation takes the
+command line.
+
+The attribute `meSolver="rk4"` is written only when `me_solver` is not `euler`: an annotation without it reads
+`euler`.
+
+A sub-container with `tsMultiplier="true"` has the connector `container.ts_multiplier` (an input of type integer) on
+its system: the connection of its parent driving the step multiplier is written like any other, and read back as a
+link to `container.ts_multiplier`.
+
+SSP 2.0 is written by default; `Assembly.write_ssp(filename, ssp_version="1.0")` writes SSP 1.0, the FMI-3 types
+being written as FMI-2 ones (`Real`, `Integer`).
+
+```python
+from pathlib import Path
+from fmu_manipulation_toolbox.assembly import Assembly
+
+assembly = Assembly("bouncing.json", fmu_directory=Path("my_fmus"))
+assembly.write_ssp("bouncing.ssp")   # relative to fmu_directory, as write_json
+```
+
+### Architecture wires
+
+An SSP file may describe a system at the architecture stage, before the exchanged variables are known: an
+*architecture wire* says that a component feeds another one (or both ways, or without direction), with a free text
+comment. It is written as a regular `ssd:Connection` between two synthetic connectors, carrying an annotation of
+type `fmu_manipulation_toolbox.architecture-wire`:
+
+```xml
+<ssd:Connection startElement="Engine" startConnector="aw.Gearbox"
+                endElement="Gearbox" endConnector="aw.Engine"
+                description="Torque and speed sent to the gearbox.">
+  <ssd:Annotations>
+    <ssc:Annotation type="fmu_manipulation_toolbox.architecture-wire">
+      <aw:Wire xmlns:aw="urn:fmu_manipulation_toolbox:architecture-wire:1"
+               formatVersion="1" orientation="directed"/>
+    </ssc:Annotation>
+  </ssd:Annotations>
+</ssd:Connection>
+```
+
+| Item | Convention |
+|---|---|
+| Connectors | One synthetic connector on each component, recommended name `aw.<peer component name>`. Kind `output` (start side) and `input` (end side) for a directed wire, `unspecified` otherwise. |
+| `orientation` | `directed` (from `startElement` to `endElement`), `bidirectional` or `undirected`. An unknown value is read as `undirected`, with a warning. |
+| `description` | Optional comment of the wire, in Markdown (new lines written `&#10;`). |
+| `formatVersion` | Version of the convention, currently `1`. |
+
+An architecture wire is **not a link**: it takes no part in the container, it is not written in the JSON
+description (nor in the one written by `fmucontainer -dump-json`), but it is kept by the [SSP export](#ssp-export). The Container Builder shows it as a hint
+while you define the links (see [Wire Details](gui-usage.md#architecture-wires)).
+
+# Simulink export
+
+!!! warning "Alpha"
+    The Simulink export is at the alpha stage: check the generated model. Each export logs a warning.
+
+An assembly can also be exported as a **Simulink model** made of native FMU blocks (library *Simulink Extras / FMU
+Import*), by `fmucontainer -simulink FILE.m`, by **Save** as a *MATLAB script for Simulink* (`.m`) in the
+[Container Builder](gui-usage.md#actions), or by `Assembly.make_simulink()`. The `.slx` format is not documented:
+the export writes a **MATLAB script** that builds the model when it is run in MATLAB R2024a or newer.
+
+```bash
+fmucontainer -container bouncing.json -simulink bouncing.m
+```
+
+```matlab
+>> bouncing          % builds and saves bouncing_model.slx next to bouncing.m
+```
+
+- **Names**: the script `toto.m` defines the function `toto()`, which builds and saves the model `toto_model.slx`
+  next to the script (a model cannot have the name of the function). The name of the script must be a valid MATLAB
+  identifier: a letter, then letters, digits or `_`, at most 57 characters.
+- **FMUs**: the script designates the FMUs **in place**, relative to its own folder: it adds their folders to the
+  MATLAB path, and so does the model when it is opened (`PreLoadFcn`). Keep the script, the model and the FMUs at
+  their relative places. MATLAB refuses some folders on its path (`resources`, `private`, `@…`, `+…`), e.g. the
+  folder of the FMUs extracted from an SSP file: these FMUs are copied into `toto_fmus/` next to the script. An FMU
+  on another drive than the script (Windows), or two different FMUs with the same file name, cannot be exported.
+- **Structure**: one FMU block per embedded FMU (Co-Simulation when the FMU provides it, Model Exchange otherwise),
+  one atomic subsystem per sub-container, `Inport` / `Outport` blocks for the exposed ports. Each system is laid out
+  by Simulink.
+- **Time**: fixed-step solver, single-tasking. Each FMU block is sampled at the step of its container, as in the
+  FMU container; the step of the solver is the greatest common divisor of these steps (0.02 s and 0.05 s give
+  0.01 s). The start and stop times of an SSP file are those of the model.
+- **Values**: the start values of the assembly are the values of the block parameters; an input that is not
+  connected gets a `Constant` block with its start value (Simulink would set it to 0); an output that is not
+  connected, and a dropped port, end on a `Terminator` block (Simulink would remove the block otherwise).
+- **Loops**: Simulink sees an FMU block, and an atomic subsystem, as a block with direct feedthrough: each loop of
+  blocks gets a *Unit Delay*, on the line that closes it, with the start value of its source as initial value.
+- **Co-simulation signals**: the numerical compensation of Simulink is disabled on the inputs of the Co-Simulation
+  FMU blocks: they get the values of the container, not extrapolated values.
+- **Reset**: with `reset_ports`, an FMU whose reset is driven is placed in a *Resettable Subsystem*, reset while the
+  signal is `true`. The FMUs generated by MATLAB/Simulink cannot be reset.
+
+Not exported:
+
+- `ts_multiplier`: the export fails;
+- the options `mt`, `mt_threshold`, `profiling` and `sequential`: ignored, with a warning;
+- `me_solver`: when the assembly has Model-Exchange FMUs, the `Solver` of the model is `ode1` (`euler`) or `ode4`
+  (`rk4`). A Simulink model has one solver: the `me_solver` of the root container decides, with a warning naming the
+  sub-containers whose `me_solver` differs. Without Model-Exchange FMU, `Solver` is not set: Simulink chooses;
+- the implicit links and ports (`auto_link`, `auto_input`...): `fmucontainer -simulink` writes the script after the
+  build of the container, so they are exported; the Container Builder and `make_simulink` without build export the
+  explicit ones only, with a warning. A parameter exposed as an input, or a local variable exposed as an output, has
+  no port on the FMU block: ignored, with a warning;
+- two input clocks linked together (FMI-LS-BUS): the export fails;
+- the geometry of the components and the architecture wires.
+
+```python
+from pathlib import Path
+from fmu_manipulation_toolbox.assembly import Assembly
+
+assembly = Assembly("bouncing.json", fmu_directory=Path("fmus"))
+assembly.make_simulink("bouncing.m")     # in the current folder; the FMUs stay in fmus/, designated relatively
+```
 
 # Python API
 
@@ -351,7 +636,7 @@ The following methods define the container topology:
 | `drop_port(fmu_name, port_name)` | Explicitly ignore an output port |
 | `add_start_value(fmu_name, port_name, value)` | Set a start value for a port of an embedded FMU |
 | `add_implicit_rule(auto_input, auto_output, auto_link, auto_parameter, auto_local)` | Automatically wire unconnected ports |
-| `make_fmu(filename, step_size, mt, profiling, sequential, ts_multiplier, datalog)` | Build the container FMU |
+| `make_fmu(filename, step_size, mt, profiling, sequential, ts_multiplier, datalog, mt_threshold, me_solver)` | Build the container FMU |
 
 The `make_fmu` method accepts the following parameters:
 
@@ -360,15 +645,17 @@ The `make_fmu` method accepts the following parameters:
 | `fmu_filename` | *(required)* | Output filename for the container |
 | `step_size` | `None` | Internal time step in seconds (deduced from embedded FMUs if not set) |
 | `mt` | `False` | Enable multi-threading |
+| `mt_threshold` | `5e-05` | Multi-threading: mean duration of `doStep()`, in seconds, from which an embedded FMU gets a thread |
 | `sequential` | `False` | Use sequential scheduling |
 | `profiling` | `False` | Enable profiling |
 | `ts_multiplier` | `False` | Add `TS_MULTIPLIER` input for dynamic step size control |
 | `datalog` | `False` | Log variables into a CSV file |
+| `me_solver` | `"euler"` | Solver of the Model-Exchange FMUs, `"euler"` or `"rk4"` (see [Model-Exchange support](#model-exchange-support)) |
 
 
 # FMI Support
 
-FMI-3.0 current support is limited.
+FMI-3 current support is limited.
 Feel free to [create a ticket](https://github.com/grouperenault/fmu_manipulation_toolbox/issues/new) to
 let us know your needs.
 
@@ -377,23 +664,25 @@ A container may embed FMU's in **Co-Simulation** mode as well as in **Model-Exch
 kinds can be freely mixed inside the same container. The mode used for each embedded FMU is detected
 automatically — see [Model-Exchange support](#model-exchange-support) below.
 
-## FMI-2.0 Containers
-Without any additional option, `fmucontainer` will produce FMI-2.0 containers. These containers may embed
+## FMI-2 Containers
+Without any additional option, `fmucontainer` will produce FMI-2 containers. These containers may embed
 - *FMU 2.0* in cosimulation mode without any particular limitation.
 - *FMU 2.0* in [Model-Exchange mode](#model-exchange-support).
 - *FMU 3.0* in cosimulation mode with limitations:
-  - Variables with FMI-3.0 specific types can be used for routing but cannot be exposed (as input, output, parameter or local).
-    Note: `boolean` is redefined in FMI-3.0. So cannot be exposed from an FMU-3.0.
+  - Variables with FMI-3 specific types can be used for routing but cannot be exposed (as input, output, parameter or local).
+    Note: `boolean` is redefined in FMI-3: a `Boolean` output of an FMU-3.0 is exposed as an FMI-2 `Boolean`
+    (converted by the container); a `Boolean` input, parameter or local cannot be exposed.
   - Early Return feature is not supported
   - Arrays are not supported
 - *FMU 3.0* in [Model-Exchange mode](#model-exchange-support) (same type/exposition limitations as above).
 
-## FMI-3.0 Containers
-To produce FMI-3.0 compliant containers, use option `-fmi 3` in `fmucontainer` command line.
+## FMI-3 Containers
+To produce FMI-3 compliant containers, use option `-fmi 3` in `fmucontainer` command line.
 Those containers may embed
 
 - *FMU 2.0* in cosimulation mode with limitations:
-  - `boolean` variables can be used for routing but cannot be exposed (as input, output, parameter or local).
+  - `boolean` variables can be used for routing; a `Boolean` output is exposed as an FMI-3 `Boolean` (converted
+    by the container), a `Boolean` input, parameter or local cannot be exposed.
 
 - *FMU 2.0* in [Model-Exchange mode](#model-exchange-support).
 
@@ -402,6 +691,11 @@ Those containers may embed
   - Arrays are not supported
 
 - *FMU 3.0* in [Model-Exchange mode](#model-exchange-support).
+
+## Layered standards
+
+- [FMI-LS-BUS](ls-bus.md): networks of FMUs (CAN, LIN, FlexRay, Ethernet) inside a container.
+- [FMI-LS-XCP](ls-xcp.md): the XCP services of the embedded FMUs are forwarded by the container.
 
 ## Model-Exchange support
 
@@ -419,24 +713,49 @@ FMU's and handles their events.
 
 How it works:
 
-- All Model-Exchange FMU's are advanced together by a **built-in fixed-step solver** (forward Euler),
-  using the container's [*time_step*](#how-to-create-an-fmu-container) as the integration step. Keep the
-  step small enough for the dynamics of your ME models.
+- All Model-Exchange FMU's are advanced together by a **built-in fixed-step solver**, using the container's
+  [*time_step*](#how-to-create-an-fmu-container) as the integration step. Keep the step small enough for the
+  dynamics of your ME models. See [Choice of the solver](#choice-of-the-solver).
 - State events (via event indicators) and time events are detected and handled so that the coupled set
   of ME FMU's stays consistent.
 - During the integration, only the couplings between ME FMU's are exchanged at each evaluation of the
   solver: the inputs fed by Co-Simulation FMU's or by the importer do not change during a step, they are
   set once per step.
 - The number of continuous states (`nx`) and of event indicators (`nz`) is computed automatically from
-  the FMU's `<ModelStructure>` (FMI-2.0 `<Derivatives>` / FMI-3.0 `<ContinuousStateDerivative>` and
+  the FMU's `<ModelStructure>` (FMI-2 `<Derivatives>` / FMI-3 `<ContinuousStateDerivative>` and
   `<EventIndicator>`). You can inspect these values with `fmudump`, which now reports `nx` and `nz` for
   any FMU providing Model-Exchange.
-- Both FMI-2.0 and FMI-3.0 Model-Exchange FMU's are supported, in either an FMI-2.0 or an FMI-3.0
+- Both FMI-2 and FMI-3 Model-Exchange FMU's are supported, in either an FMI-2 or an FMI-3
   container. The routing/exposition rules and type limitations listed above apply identically to
   Model-Exchange FMU's.
 
 No change to the description file (CSV/JSON/SSP) nor to the Python API is required: simply reference a
 Model-Exchange FMU like any other embedded FMU and build the container as usual.
+
+### Choice of the solver
+
+Two fixed-step solvers are available, chosen for each container by the option `me_solver`:
+
+| `me_solver` | Solver | Cost per step | When |
+|---|---|---|---|
+| `euler` (default) | forward Euler | one evaluation of the derivatives | small steps, or slow dynamics |
+| `rk4` | classical Runge-Kutta of order 4 | four evaluations | a larger step for the same accuracy |
+
+The option is given by every description and tool:
+
+| Where | How |
+|---|---|
+| JSON description | `"me_solver": "rk4"` in the object of the container (written only when it is not `euler`) |
+| SSP file | attribute `meSolver="rk4"` of the [options annotation](#ssp-export) |
+| Command line | `-me-solver rk4`: the default of the containers that do not give one |
+| Container Builder | `me_solver` in the parameters of the container (combo box) |
+| AI Assistant | `set_container_options` with `me_solver` |
+| Python API | `AssemblyNode(..., me_solver="rk4")`, or `container.make_fmu("assembly.fmu", me_solver="rk4")` |
+
+A container with Model-Exchange FMUs has the parameter `container.solver` (`integer32`, `0` Euler, `1` RK4, fixed),
+whose start value is the option. The runtime reads it once, at the end of the initialization: the importer, or a
+parent container through a start value on its sub-container, can still choose another solver before; changing it
+during the simulation has no effect. A container without Model-Exchange FMU accepts the option and ignores it.
 
 
 ## Connecting FMI-2 and FMI-3 arrays
@@ -458,6 +777,9 @@ first-class variables carrying one or more `<Dimension>` elements.
   if desired.
 - When the aggregate is linked, each underlying scalar element port is also marked as
   connected (rule `LINK`), so it will not be picked up by `auto_input` / `auto_output`.
+- The value references of the elements need not be consecutive (e.g. an element that is an
+  alias of another variable shares its value reference): each element is exchanged with its
+  own value reference, start values included.
 
 **Example — 1D vector.** Connect a 3-element vector produced by an FMI-2 FMU to a
 3-dimensional array consumed by an FMI-3 FMU:
@@ -507,14 +829,19 @@ Notes and limitations:
 - Aggregated FMI-2 array ports can only be *linked* between embedded FMUs — they
   cannot be exposed as container inputs/outputs in an FMI-2 container (an FMI-2
   container has no way to expose a native array).
+- In an FMI-3 container, an exposed aggregate is a local variable of the container, whose
+  elements are exchanged one by one with the FMU: an output is updated after each step of
+  the FMU, an input is given to the FMU before its step. An element that the FMU feeds
+  through from an input therefore follows it one step later than a scalar output, which the
+  container reads on demand once the inputs are set (as the `Boolean` outputs converted
+  from the other FMI version).
 
 
 # Multi-Threading
-If enabled through `MT` flag, each FMU will be run using its own thread which
-1. fetch its inputs from container buffer which is shared with all FMUs.
-2. process `DoStep()`
-
-Synchronization uses a mutex.
+The multi-threaded mode (`-mt`, `"mt": true`) steps the embedded Co-Simulation FMU's whose step is long (at least
+`-mt-threshold`, 50 µs by default, measured over the first 20 internal steps) on worker threads, the others on the main
+thread; the results are those of the parallel mode. See [Multi-Threading](multi-threading.md): when it helps, when it
+does not, the choice of the threshold and the nested containers.
 
 # Profiling 
 If enabled through `profiling` flag, each call to `DoStep` of each FMU is monitored. The elapsed time

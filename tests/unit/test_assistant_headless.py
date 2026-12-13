@@ -16,7 +16,9 @@ pytestmark = [pytest.mark.unit]
 from fmu_manipulation_toolbox.assembly import AssemblyError  # noqa: E402
 from fmu_manipulation_toolbox.assistant import AssemblyBridge  # noqa: E402
 from fmu_manipulation_toolbox.assistant.headless import (  # noqa: E402
-    DEFAULT_OPTIONS, HeadlessAssemblyBridge, describe_fmu,
+    DEFAULT_OPTIONS,
+    HeadlessAssemblyBridge,
+    describe_fmu,
 )
 
 
@@ -138,7 +140,7 @@ def test_building_with_instances(loaded, ball, tmp_path):
 
     with zipfile.ZipFile(tmp_path / "container.fmu") as archive:
         txt = archive.read("resources/container.txt").decode()
-    assert "bb_position-1.fmu 2 0" in txt.splitlines()
+    assert "bb_position-1.fmu 2 0 0" in txt.splitlines()
 
 
 def test_an_unknown_fmu_is_reported_with_what_is_loaded(loaded):
@@ -258,6 +260,18 @@ def test_options_reach_the_assembly(loaded):
     assembly = loaded.get_assembly_json()
     assert assembly["step_size"] == 0.02
     assert assembly["mt"] is True
+    assert "mt_threshold" not in assembly           # the default is not written
+
+
+def test_the_threshold_of_the_multithreaded_mode_reaches_the_assembly(loaded):
+    loaded.set_container_options({"mt": True, "mt_threshold": 0.002})
+    assert loaded.get_assembly_json()["mt_threshold"] == 0.002
+
+
+def test_the_me_solver_reaches_the_assembly(loaded):
+    assert "me_solver" not in loaded.get_assembly_json()     # the default is not written
+    loaded.set_container_options({"me_solver": "rk4"})
+    assert loaded.get_assembly_json()["me_solver"] == "rk4"
 
 
 # --------------------------------------------------------------------------- #
@@ -354,3 +368,17 @@ def test_the_lint_checks_each_instance(loaded, ball):
 
     assert ("not-checked", "info") not in findings
     assert report["error_count"] == 0
+
+
+def test_actions_are_logged_as_sentences(bridge, ball, caplog):
+    """The actions of the assistant are told as sentences, with the same prefix as in the Container Builder
+    (docs/developer/logging.md)."""
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="fmu_manipulation_toolbox"):
+        bridge.add_fmu(str(ball / "bb_position.fmu"))
+        bridge.add_fmu(str(ball / "bb_velocity.fmu"))
+        bridge.add_link("bb_velocity.fmu", "velocity", "bb_position.fmu", "velocity")
+    assert "AI Assistant: FMU 'bb_position.fmu' added." in caplog.messages
+    assert "AI Assistant: link 'bb_velocity.fmu/velocity' → 'bb_position.fmu/velocity' added." in caplog.messages
+    assert not any(message.startswith("[AI]") for message in caplog.messages)

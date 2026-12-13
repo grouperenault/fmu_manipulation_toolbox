@@ -53,7 +53,7 @@ The tests run against the installed package. From the repository root, install i
 (pip ≥ 21.3):
 
 ```bash
-pip install -e ".[all]"       # full dev setup: GUI, MCP and test dependencies
+pip install -e ".[all]"       # full dev setup: GUI, MCP, test and lint dependencies
 # or, the test dependencies only:
 pip install -e ".[test]"      # pytest, pytest-qt, pytest-cov, fmpy, numpy, PySide6
 ```
@@ -129,6 +129,19 @@ the repository root, it prints a Markdown table:
 python tests/benchmarks/bench_manipulation.py [--variables 1000 10000 100000] [--repeat 3]
 ```
 
+## Static checks
+
+`ruff` (lint) and `mypy` (types) are configured in `pyproject.toml` and installed by the `lint` extra
+(`pip install -e ".[lint]"`, included in `all`). Run them from the repository root:
+
+```bash
+ruff check fmu_manipulation_toolbox tests tools
+mypy                          # the package, without gui/ and assistant/ (see [tool.mypy])
+```
+
+`ruff format` is not used: only the rules are checked (`E`, `F`, `W`, `I`, `UP`, `B`, lines of 120 characters).
+The `lint` job of the CI runs both on every pull request; it reports the errors but does not fail the CI.
+
 ## Packaging and releases
 
 The package is described by `pyproject.toml` (built with setuptools); `MANIFEST.in` selects the content of the
@@ -141,8 +154,11 @@ release tagged `V1.9.4.2` is published as `1.9.4.2`, and any other commit gets a
 `1.9.4.3.dev79+g230faf6`. There is no version number to edit in the sources. A clone needs the tags
 (`git fetch --tags`) to compute it; a shallow clone gives `0.1.dev1+g<commit>`.
 
-Pre-releases use `rc` tags (`V2.0.0rc1`). Never use `dev` tags (`V0.0dev3`): setuptools-scm cannot compute the
-version of the later commits from them, and every build fails.
+Pre-releases use `a`, `b` or `rc` tags (`V2.1a1`, `V2.0b3`, `V2.0.0rc1`): they are published on PyPI as
+pre-releases, that `pip` installs only when asked (`--pre`, or a requirement naming a pre-release). Never use `dev`
+tags but `.dev0` (`V2.1.dev1`, `V0.0dev3`): setuptools-scm cannot compute the version of the later commits from them,
+and every build fails. The release workflow refuses such tags before publishing (`tools/check_release_tag.py`, which
+also checks the version setuptools-scm computes for the tag and for a commit after it).
 
 ### Building
 

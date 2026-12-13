@@ -15,7 +15,7 @@
  * derivatives, state events and time events stay consistent across the
  * coupled set. State buffers (x, dx, x_save, z, z_prev) are flat and
  * concatenated over all ME FMUs; each solver->me[i] holds the offset of its
- * slice. Thin FMI-2/3 dispatchers (fmuSetTime, fmuGetContinuousStateDerivatives,
+ * slice. Thin FMI-2/FMI-3 dispatchers (fmuSetTime, fmuGetContinuousStateDerivatives,
  * ...) live in fmu.c and are stateless.
  */
 
@@ -32,10 +32,9 @@ static fmu_status_t solver_integrate_rk4(solver_t *solver, double t, double h);
 
 solver_t *solver_new(container_t *container) {
     const logger_t *logger = &container->logger;
-    LOGGER_ERROR("Solver configure....");
     solver_t *solver = calloc(1, sizeof(*solver));
     if (!solver) {
-        LOGGER_ERROR("solver allocation failed.");
+        LOGGER_ERROR("Solver: allocation failed.");
         return NULL;
     }
     solver->container = container;
@@ -52,7 +51,7 @@ int solver_register_me(solver_t *solver, unsigned long fmu_idx, size_t nx, size_
     const logger_t *logger = &solver->container->logger;
     void *p = realloc(solver->me, (solver->nb_me + 1) * sizeof(*solver->me));
     if (!p) {
-        LOGGER_ERROR("solver_register_me: allocation failed.");
+        LOGGER_ERROR("Solver: allocation failed (solver_register_me).");
         return -1;
     }
     solver->me = p;
@@ -133,11 +132,11 @@ static void solver_mark_outputs(const container_t *container, const fmu_t *fmu, 
     for (unsigned long i = 0; i < fmu->conversions->nb; i += 1) {
         const convert_table_entry_t *entry = &fmu->conversions->entries[i];
         if (entry->to_real == 64)
-            solver_mark(slots64, container->port_reals64[entry->to].links[0].fmu_vr,
-                        container->port_reals64[entry->to].dimension);
+            solver_mark(slots64, container->reals64.ports[entry->to].links[0].fmu_vr,
+                        container->reals64.ports[entry->to].dimension);
         else if (entry->to_real == 32)
-            solver_mark(slots32, container->port_reals32[entry->to].links[0].fmu_vr,
-                        container->port_reals32[entry->to].dimension);
+            solver_mark(slots32, container->reals32.ports[entry->to].links[0].fmu_vr,
+                        container->reals32.ports[entry->to].dimension);
     }
 }
 
@@ -171,7 +170,7 @@ static int solver_select_inputs(const fmu_translation_list_t *list, const bool *
 static int solver_find_couplings(solver_t *solver) {
     const container_t *container = solver->container;
     const logger_t *logger = &container->logger;
-    const unsigned long nb64 = container->nb_local_reals64, nb32 = container->nb_local_reals32;
+    const unsigned long nb64 = container->reals64.nb_locals, nb32 = container->reals32.nb_locals;
     bool *produced64 = calloc(nb64 + 1, sizeof(bool)), *produced32 = calloc(nb32 + 1, sizeof(bool));
     bool *consumed64 = calloc(nb64 + 1, sizeof(bool)), *consumed32 = calloc(nb32 + 1, sizeof(bool));
     bool *outputs64 = calloc(nb64 + 1, sizeof(bool)), *outputs32 = calloc(nb32 + 1, sizeof(bool));
@@ -227,19 +226,19 @@ int solver_configure(solver_t *solver) {
     /* Called again by each ExitInitializationMode after a reset of the container. */
     solver_free_buffers(solver);
 
-    const int solver_integrator = solver->container->integers32[1];
+    const int solver_integrator = solver->container->integers32.locals[1];
     
     switch(solver_integrator) {
         case 0: /* Euler */
-            LOGGER_WARNING("Solver configured to use Euler integrator.");
+            LOGGER_WARNING("Solver configured to use the Euler integrator.");
             solver->integrator = solver_integrate_euler;
             break;
         case 1: /* RK4 */
-            LOGGER_WARNING("Solver configured to use RK4 integrator.");
+            LOGGER_WARNING("Solver configured to use the RK4 integrator.");
             solver->integrator = solver_integrate_rk4;
             break;
         default:
-            LOGGER_ERROR("Solver configured to use default Euler integrator. (%d)", solver_integrator);
+            LOGGER_ERROR("Solver: unknown integrator %d, the default Euler integrator is used.", solver_integrator);
             solver->integrator = solver_integrate_euler;
             break;
     }
@@ -282,7 +281,7 @@ int solver_configure(solver_t *solver) {
     return 0;
 
 fail:
-    LOGGER_ERROR("solver_build: allocation failed.");
+    LOGGER_ERROR("Solver: allocation failed (solver_build).");
     return -1;
 }
 
@@ -302,13 +301,13 @@ void solver_free(solver_t *solver) {
 /* Refresh the ME<->ME coupling at the current operating point: one Gauss-Seidel
    sweep in registration order, so an output produced by me[i] reaches me[i+1]
    within the same sweep. Required before every evaluation of the right-hand
-   side and of the event indicators (FMI-3.0 2.2.11), otherwise the coupled
+   side and of the event indicators (FMI-3 §2.2.11), otherwise the coupled
    FMUs are evaluated with stale inputs. Only the couplings found by
    solver_find_couplings() are refreshed: the other continuous inputs are
    constant during the step, and nothing is done without coupling.
 
    Continuous Time Mode only: exchange the continuous (real) couplings, never the
-   discrete ones. Per FMI-2.0 2.1.3, discrete variables may only be set/get in
+   discrete ones. Per FMI-2 §2.1.3, discrete variables may only be set/get in
    Event or Initialization Mode; touching a discrete boolean/integer input here
    (e.g. a bounce "reset" flag) corrupts the target FMU's edge detection. The
    discrete couplings are exchanged by solver_event_iteration() in Event Mode. */
@@ -323,14 +322,14 @@ static fmu_status_t solver_propagate(solver_t *solver) {
 
         for (unsigned long k = 0; k < e->coupled_reals64.nb; k += 1) {
             const fmu_translation_t *t = &e->coupled_reals64.translations[k];
-            if (fmuSetReal64(e->fmu, &t->fmu_vr, 1, &container->reals64[t->vr], t->dimension) != FMU_STATUS_OK) {
+            if (fmuSetReal64(e->fmu, &t->fmu_vr, 1, &container->reals64.locals[t->vr], t->dimension) != FMU_STATUS_OK) {
                 LOGGER_ERROR("ME FMU '%s': cannot set inputs.", e->fmu->name);
                 return FMU_STATUS_ERROR;
             }
         }
         for (unsigned long k = 0; k < e->coupled_reals32.nb; k += 1) {
             const fmu_translation_t *t = &e->coupled_reals32.translations[k];
-            if (fmuSetReal32(e->fmu, &t->fmu_vr, 1, &container->reals32[t->vr], t->dimension) != FMU_STATUS_OK) {
+            if (fmuSetReal32(e->fmu, &t->fmu_vr, 1, &container->reals32.locals[t->vr], t->dimension) != FMU_STATUS_OK) {
                 LOGGER_ERROR("ME FMU '%s': cannot set inputs.", e->fmu->name);
                 return FMU_STATUS_ERROR;
             }
@@ -348,7 +347,7 @@ static fmu_status_t solver_propagate(solver_t *solver) {
                    E V E N T   I T E R A T I O N
 ----------------------------------------------------------------------------*/
 
-/* Collective event iteration (FMI-3.0 2.2.11): every ME FMU must already be in
+/* Collective event iteration (FMI-3 §2.2.11): every ME FMU must already be in
    Event Mode. Gauss-Seidel sweep in registration order (Set inputs ->
    fmi*UpdateDiscreteStates -> Get outputs per FMU), so a discrete output
    produced by me[i] reaches me[i+1] within the same pass and the outputs read
@@ -430,7 +429,7 @@ fmu_status_t solver_leave_event_mode_fmu(solver_t *solver, unsigned long fmu_idx
                 S T A T E - E V E N T   D E T E C T I O N
 ----------------------------------------------------------------------------*/
 
-/* Return true if any pair (a[i], b[i]) changes domain, as defined in FMI-3.0
+/* Return true if any pair (a[i], b[i]) changes domain, as defined in FMI-3
    3.1.1: z > 0 <-> z <= 0. */
 static bool solver_sign_changed(const double *a, const double *b, size_t n) {
     for (size_t i = 0; i < n; i += 1) {

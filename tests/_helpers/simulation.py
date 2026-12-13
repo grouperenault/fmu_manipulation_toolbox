@@ -49,15 +49,18 @@ def assert_simulation_log(filename: Path | str, step_size: float | None = None):
     The first lines of an FMI debug log carry volatile build/instance metadata
     (GUID, timestamps, ...), so they are skipped. The remaining lines are
     compared one by one *including the line count*, so a truncated or overlong
-    log is reported rather than silently accepted.
+    log is reported rather than silently accepted. The trace of the FMI calls
+    of the containers (category logFmiCalls) is left out: it is checked by the native
+    tests of the runtime.
     """
     if isinstance(filename, str):
         filename = Path(filename)
 
     log_filename = filename.with_name("log-" + filename.with_suffix(".txt").name)
-    with open(log_filename, "wt") as log_file:
+    with open(log_filename, "w") as log_file:
         def fmu_log(*args):
-            print(f"{args[-1].decode('utf-8')}", file=log_file)
+            if args[-2] != b"logFmiCalls":    # the category, before the message (FMI-2 and FMI-3)
+                print(f"{args[-1].decode('utf-8')}", file=log_file)
 
         simulate_fmu(filename, step_size=step_size, stop_time=10, relative_tolerance=1e-9,
                      output_interval=step_size, validate=True, logger=fmu_log, debug_logging=True)
@@ -75,7 +78,7 @@ def assert_simulation_log(filename: Path | str, step_size: float | None = None):
         f"(after the {header_lines}-line header): "
         f"{len(log_lines)} vs {len(ref_lines)} lines"
     )
-    for offset, (actual, expected) in enumerate(zip(log_lines, ref_lines)):
+    for offset, (actual, expected) in enumerate(zip(log_lines, ref_lines, strict=True)):
         lineno = header_lines + offset + 1
         assert actual == expected, (
             f"files {log_filename} and {ref_filename} mismatch at line {lineno} "

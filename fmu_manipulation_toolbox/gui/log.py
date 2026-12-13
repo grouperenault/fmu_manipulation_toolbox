@@ -12,12 +12,24 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal, QObject, QEvent
-from PySide6.QtGui import QColor, QPixmap, QTextCursor
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-                               QStatusBar, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QStatusBar,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
 
-from fmu_manipulation_toolbox.gui.helper import LastDirectory, MenuSelector
+from fmu_manipulation_toolbox.gui.helper import LastDirectory, MenuSelector, exception_message
 from fmu_manipulation_toolbox.gui.style import log_color
 
 logger = logging.getLogger("fmu_manipulation_toolbox")
@@ -50,7 +62,8 @@ def save_log_text(parent, text: str):
         QMessageBox.critical(parent, "Save Logs", f"Cannot save logs: {e}")
 
 
-#: Owner window pinned by ``window_log_context``; ``_NOT_PINNED`` lets the handler use the window of the last user event.
+#: Owner window pinned by ``window_log_context``; ``_NOT_PINNED`` lets the handler use the window of the last user
+#: event.
 _NOT_PINNED = object()
 _pinned_owner: contextvars.ContextVar = contextvars.ContextVar("fmu_manipulation_toolbox_log_owner",
                                                                default=_NOT_PINNED)
@@ -357,6 +370,9 @@ class LogWidget(QTextBrowser):
         self.setMinimumWidth(width)
         self.setMinimumHeight(height)
         self.setSearchPaths([str(Path(__file__).parent.parent / "resources")])
+        # The links open in the application of the system (file manager...), not in the log.
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self.open_link)
 
     def loadResource(self, _, name):
         image_path = Path(__file__).parent.parent / "resources" / name.toString()
@@ -369,6 +385,26 @@ class LogWidget(QTextBrowser):
         self.insertPlainText(self.LOG_PREFIX.get(levelno, "") + text + "\n")
         self.ensureCursorVisible()
 
+    @staticmethod
+    def open_link(url: QUrl):
+        QDesktopServices.openUrl(url)
+
+    def append_link(self, levelno: int, text: str, path: str):
+        """Like ``append_record``, followed by *path* as a link that opens it (file or directory)."""
+        self.moveCursor(QTextCursor.MoveOperation.End)
+        cursor = self.textCursor()
+        plain = QTextCharFormat()
+        plain.setForeground(QColor(_level_color(levelno)))
+        cursor.insertText(self.LOG_PREFIX.get(levelno, "") + text, plain)
+        link = QTextCharFormat(plain)
+        link.setAnchor(True)
+        link.setAnchorHref(QUrl.fromLocalFile(path).toString())
+        link.setFontUnderline(True)
+        cursor.insertText(path, link)
+        cursor.insertText("\n", plain)
+        self.setTextCursor(cursor)
+        self.ensureCursorVisible()
+
 
 class LogStatusBar(QStatusBar):
     """Shows the last record (INFO and above) of a ``GuiLogHandler``; a click opens the ``LogWindow``.
@@ -376,6 +412,8 @@ class LogStatusBar(QStatusBar):
     Bound to a registered *window*, it only shows the records of that window and the records without owner.
     Until the first record, it shows *initial_text* ("Ready"), which is not a record: it is neither in the
     history of the handler nor in the ``LogWindow``.
+
+    A record too long for the bar is elided ("…"), the whole line in the tooltip: the bar never widens its window.
     """
 
     clicked = Signal()
@@ -389,10 +427,14 @@ class LogStatusBar(QStatusBar):
         self._window = window
         self._log_window: LogWindow | None = None
 
+        self._text = initial_text
         self._label = QLabel(initial_text)
         self._label.setStyleSheet(f"color: {_level_color(logging.INFO)};")
         self._label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self._label.setContentsMargins(6, 0, 6, 2)
+        # The label takes the width it is given, whatever the length of the record (see `_show_text`).
+        self._label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._label.setMinimumWidth(1)
         self.addWidget(self._label, 1)
         self.setSizeGripEnabled(False)
         self.setToolTip("Click to show the log")
@@ -402,14 +444,28 @@ class LogStatusBar(QStatusBar):
         self.clicked.connect(self.show_log_window)
 
     def text(self) -> str:
-        return self._label.text()
+        """The record shown (its first line), whole even when the bar elides it."""
+        return self._text
 
     def _on_record(self, owner: int | None, levelno: int, text: str):
         if levelno < self._level or not self._handler.accepts(self._window, owner, levelno):
             return
         lines = text.strip().splitlines() or [""]
-        self._label.setText(lines[0] + (" …" if len(lines) > 1 else ""))
+        self._text = lines[0] + (" …" if len(lines) > 1 else "")
         self._label.setStyleSheet(f"color: {_level_color(levelno)};")
+        self._show_text()
+
+    def _show_text(self):
+        """Elide the record to the width of the label."""
+        margins = self._label.contentsMargins()
+        width = self._label.width() - margins.left() - margins.right()
+        shown = self._label.fontMetrics().elidedText(self._text, Qt.TextElideMode.ElideRight, max(width, 0))
+        self._label.setText(shown)
+        self._label.setToolTip(self._text if shown != self._text else "")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._show_text()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -538,11 +594,17 @@ class RunTask(QDialog):
     """Runs a task on the main thread and shows the records it logs, through the shared ``GuiLogHandler``.
 
     The records of the task belong to the registered window of *parent*, even when the user acts in another window
-    while the task runs.
+    while the task runs. A task fails by raising: the reason is logged as CRITICAL (after the records of the task,
+    which may hold other CRITICAL ones), then the last line is "❌ <title> failed" (INFO) — never "finished" — and
+    `succeeded` is false.
+
+    Attributes:
+        succeeded (bool): Whether the task returned without raising.
     """
 
     def __init__(self, task: Callable, *args, parent=None, title="Run command...", **kwargs):
         super().__init__(parent)
+        self.succeeded = False
 
         self.setWindowTitle(title)
         self.text = LogWidget(height=300)
@@ -575,13 +637,15 @@ class RunTask(QDialog):
         log_handler.record_emitted.connect(self._on_record)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         with window_log_context(self._owner) if parent is not None else contextlib.nullcontext():
-            logger.debug(f"Starting {title}...")
+            logger.debug(f"Starting {title}.")
             try:
                 task(*args, **kwargs)
+                self.succeeded = True
                 logger.info(f"✅ {title} finished.")
             except Exception as e:
-                logger.critical(f"Unexpected error: {e}")
-                logger.critical(f"Operation aborted.")
+                logger.debug(f"{title} failed.", exc_info=True)
+                logger.critical(exception_message(e))
+                logger.info(f"❌ {title} failed.")
         QApplication.restoreOverrideCursor()
         log_handler.record_emitted.disconnect(self._on_record)
 

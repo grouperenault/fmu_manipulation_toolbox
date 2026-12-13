@@ -8,7 +8,17 @@ sections in the order of `ALL_TYPES`, and every value of `CONVERSION_FUNCTION` i
 
 #: Format version of `container.txt`, written in its `# Version <N>` header. The C runtime only reads this version
 #: (`CONTAINER_TXT_VERSION` of `container/container.h`, which must be equal).
-CONTAINER_TXT_VERSION = 7
+CONTAINER_TXT_VERSION = 11
+
+#: Multi-thread mode: an embedded Co-Simulation FMU whose mean `doStep` (measured by the runtime over the first
+#: internal steps) takes at least this duration, in seconds, is stepped by a worker thread; the others by the main
+#: thread. Written on the flags line of `container.txt` in microseconds (an integer).
+MT_THRESHOLD = 50e-6
+
+#: Fixed-step solvers of the Model-Exchange FMUs (option `me_solver`), by their value in `container.txt` (flags line)
+#: and in the parameter `container.solver` of the container. The first one is the default.
+ME_SOLVERS = {"euler": 0, "rk4": 1}
+ME_SOLVER = "euler"
 
 #: Container types, in the order of the sections of `container.txt`. The index of a type is also stored in the
 #: upper byte of the value references of the container (see `ValueReferenceTable`).
@@ -19,6 +29,9 @@ ALL_TYPES = (
     "string",
     "binary", "clock"
 )
+
+#: `intervalVariability` of the clocks whose ticks are known in advance, scheduled by the importer (FMI-3 §2.2.8).
+TIME_BASED_CLOCKS = ("constant", "fixed", "tunable", "changing", "countdown")
 
 #: Types without start value in `container.txt`.
 NO_START_VALUE_TYPES = ("binary", "clock")
@@ -52,7 +65,7 @@ FMI_TO_CONTAINER = {
     }
 }
 
-#: Integer type used for an `Enumeration`, by FMI version: FMI 2.0 accesses it with `fmi2GetInteger` and FMI 3.0 with
+#: Integer type used for an `Enumeration`, by FMI version: FMI-2 accesses it with `fmi2GetInteger` and FMI-3 with
 #: `fmi3GetInt64`.
 ENUMERATION_TYPE = {
     2: "Integer",
@@ -72,6 +85,10 @@ CONTAINER_TO_FMI = {
     fmi_version: {container_type: fmi_type for fmi_type, container_type in types.items()}
     for fmi_version, types in FMI_TO_CONTAINER.items()
 }
+
+#: Boolean of the other FMI version, by boolean type of the container: an output of an embedded FMU of this type is
+#: exposed by a container of the other FMI version through a converted local variable (see `ContainerLayout`).
+OTHER_BOOLEAN = {"boolean": "boolean1", "boolean1": "boolean"}
 
 #: `"<from type>/<to type>"` -> name of the conversion function of the runtime. Lossy conversions start with `_`
 #: (see `is_lossy`).
