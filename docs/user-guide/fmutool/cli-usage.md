@@ -78,7 +78,8 @@ fmutool -input module.fmu -check
 Two built-in checkers are run, followed by the custom ones (see [FMU Checker](checker.md)):
 
 - the **XSD schema** of the FMI version (every violation is reported, not only the first one);
-- the **semantic rules** that the schema cannot express: unique names and value references, allowed
+- the **semantic rules** that the schema cannot express: unique names and value references, exactly one
+  independent variable (FMI 3.0), allowed
   `causality`/`variability`/`initial` combinations, presence of `start` values, references between
   variables and in `<ModelStructure>`.
 

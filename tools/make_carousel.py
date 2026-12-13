@@ -16,6 +16,7 @@ code of the LinkedIn selection.
 """
 
 import argparse
+import functools
 import sys
 from pathlib import Path
 
@@ -75,11 +76,22 @@ def image(path) -> QImage:
 
 # ── Drawing helpers ─────────────────────────────────────────────────────
 
-def background(p: QPainter, accent: QColor, number: int, total: int):
+@functools.cache
+def background_image() -> QImage:
+    """The gradient of the background, as an image: painted as a gradient into the PDF, it is a shading that the PDF
+    viewer of macOS (Preview, Quick Look) does not draw, and the slides come out white."""
     gradient = QLinearGradient(0, 0, 0, H)
     gradient.setColorAt(0, BG_TOP)
     gradient.setColorAt(1, BG_BOTTOM)
-    p.fillRect(QRectF(0, 0, W, H), gradient)
+    img = QImage(W, H, QImage.Format.Format_RGB32)
+    painter = QPainter(img)
+    painter.fillRect(QRectF(0, 0, W, H), gradient)
+    painter.end()
+    return img
+
+
+def background(p: QPainter, accent: QColor, number: int, total: int):
+    p.drawImage(QRectF(0, 0, W, H), background_image())
     p.fillRect(QRectF(0, 0, W, 14), accent)
     # footer: logo, page number
     logo = image(RES / "fmu_manipulation_toolbox.png")
@@ -169,12 +181,14 @@ def box(p: QPainter, rect: QRectF, title: str, subtitle: str, fill: QColor):
 
 
 def arrow(p: QPainter, start: float, end: float, y: float, color: QColor):
+    """Horizontal arrow from `start` to `end`, its head at `end`: left to right, or right to left."""
+    direction = 1 if end >= start else -1
     p.setPen(QPen(color, 5))
-    p.drawLine(QPointF(start, y), QPointF(end - 20, y))
+    p.drawLine(QPointF(start, y), QPointF(end - 20 * direction, y))
     head = QPainterPath()
     head.moveTo(end, y)
-    head.lineTo(end - 28, y - 16)
-    head.lineTo(end - 28, y + 16)
+    head.lineTo(end - 28 * direction, y - 16)
+    head.lineTo(end - 28 * direction, y + 16)
     head.closeSubpath()
     p.fillPath(head, color)
 
@@ -184,8 +198,13 @@ def code(p: QPainter, rect: QRectF, lines: list[tuple[str, str]]) -> float:
     path.addRoundedRect(rect, 22, 22)
     p.fillPath(path, PANEL)
     y = rect.y() + 34
+    width = rect.width() - 68
     for command, comment in lines:
-        text(p, QRectF(rect.x() + 34, y, rect.width() - 68, 50), command, 27, LIGHT["green"], family=MONO)
+        # A command stays on one line: a long one is written smaller rather than wrapped over its comment.
+        size = 27
+        while size > 18 and QFontMetricsF(font(size, family=MONO)).horizontalAdvance(command) > width:
+            size -= 1
+        text(p, QRectF(rect.x() + 34, y + (27 - size), width, 50), command, size, LIGHT["green"], family=MONO)
         text(p, QRectF(rect.x() + 34, y + 40, rect.width() - 68, 50), comment, 22, MUTED)
         y += 98
     return rect.bottom()
@@ -305,7 +324,7 @@ def ls_bus(p, n, total):
         "CAN · LIN · FlexRay · Ethernet", PURPLE)
     y = outer.bottom() + 50
     bullets(p, y, ["Up to FMI-LS-BUS 1.3.0-rc.1, every time-based clock",
-                   "Datalog → PCAPNG for the Wireshark plugin",
+                   "Datalog → PCAPNG for Wireshark",
                    "fmutool -check applies the LS-BUS rules"], LIGHT["purple"], size=31, spacing=16)
 
 
@@ -401,8 +420,8 @@ def skills(p, n, total):
     y = title_block(p, 110, "NEW · AI AGENTS", PURPLE, "Agent skills for Claude Code",
                     "Three skills drive the toolbox: fmu-inspect, fmu-edit and fmu-container.")
     y = code(p, QRectF(MARGIN, y, W - 2 * MARGIN, 2 * 98 + 40), [
-        ("/plugin marketplace add grouperenault/fmutool", "the repository is a plugin marketplace"),
-        ("/plugin install fmutool@fmutool", "the skills, ready to use"),
+        ("/plugin marketplace add grouperenault/fmu_manipulation_toolbox", "the repository is a plugin marketplace"),
+        ("/plugin install fmu-manipulation-toolbox@fmutool", "the skills, ready to use"),
     ]) + 40
     y = bubble(p, QRectF(MARGIN + 120, y, W - 2 * MARGIN - 120, 0),
                "Remove the fixed parameters of model.fmu, then rename its outputs from names.csv.",

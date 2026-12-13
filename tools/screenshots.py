@@ -4,6 +4,7 @@ Make the screenshots of the graphical interfaces shown in the user documentation
     python tools/screenshots.py            # every screenshot
     python tools/screenshots.py --list     # their names
     python tools/screenshots.py NAME ...   # some of them
+    python tools/screenshots.py --launcher-version 2.1 launcher   # the launcher of a release, before its tag
 
 The windows are rendered without being shown on screen (`WA_DontShowOnScreen`), with the native style of the
 platform: the screenshots of the documentation are made on macOS, at the resolution of the screen (2x on a Retina
@@ -42,6 +43,10 @@ WINDOWS: list[QWidget] = []
 
 #: name -> (image path relative to `docs/`, function making the image)
 SHOTS: dict[str, tuple[str, Callable[[], QPixmap]]] = {}
+
+#: Version shown by the launcher instead of the one of the package (`--launcher-version`): the screenshot of a release
+#: is committed before its tag, when the package still has a development version.
+LAUNCHER_VERSION: str | None = None
 
 
 def shot(name: str, path: str):
@@ -155,8 +160,10 @@ def rect_in(widget: QWidget, window: QWidget) -> QRect:
 
 @shot("launcher", "gui-launcher.png")
 def launcher():
-    from fmu_manipulation_toolbox.gui.__main__ import LauncherWindow
-    return offscreen(LauncherWindow).grab()
+    from fmu_manipulation_toolbox.gui import __main__ as launcher_module
+    if LAUNCHER_VERSION is not None:
+        launcher_module.version = LAUNCHER_VERSION
+    return offscreen(launcher_module.LauncherWindow).grab()
 
 
 def fmutool_window():
@@ -636,7 +643,11 @@ def main():
     parser = argparse.ArgumentParser(description="Make the screenshots of the user documentation.")
     parser.add_argument("names", nargs="*", help="screenshots to make (default: all)")
     parser.add_argument("--list", action="store_true", help="list the screenshots and exit")
+    parser.add_argument("--launcher-version", metavar="VERSION",
+                        help="version shown by the launcher (gui-launcher.png), e.g. 2.1 for a release")
     args = parser.parse_args()
+    global LAUNCHER_VERSION
+    LAUNCHER_VERSION = args.launcher_version
     if args.list:
         for name, (path, _) in SHOTS.items():
             print(f"{name:24} docs/{path}")

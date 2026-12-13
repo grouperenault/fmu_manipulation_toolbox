@@ -137,7 +137,13 @@ menu:
 python tools/screenshots.py                 # every screenshot, written into docs/
 python tools/screenshots.py --list          # their names and files
 python tools/screenshots.py fmutool canvas-menu
+python tools/screenshots.py --launcher-version 2.1 launcher   # the launcher of a release, before its tag
 ```
+
+The published screenshots of 2.1 are made with PySide6 6.11.2 on macOS 27; 6.12.0 gives the same images. Look at
+each image before committing it: the check boxes of the tables must be drawn (some versions of the native macOS
+style drew none, or one per table, before the tables drew them with images), and commit only the images whose
+content changed, not those that differ by rendering details (antialiasing, scroll bars).
 
 ## Announcement carousel
 

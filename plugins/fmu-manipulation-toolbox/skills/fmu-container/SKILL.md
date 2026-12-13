@@ -1,6 +1,6 @@
 ---
 name: fmu-container
-compatibility: Requires fmu-manipulation-toolbox 2.1a1 or later (pip install "fmu-manipulation-toolbox>=2.1a1").
+compatibility: Requires fmu-manipulation-toolbox 2.1 or later (pip install "fmu-manipulation-toolbox>=2.1").
 description: Assemble several FMUs (.fmu files) into one FMU container with the FMU Manipulation Toolbox - add FMUs, connect outputs to inputs, expose ports on the container interface, set start values and parameters, choose the container options (step size, multithreading, auto-linking), review and lint the assembly, then build the container FMU (FMI-2 or FMI-3) or save its description as JSON or SSP. Also loads an existing JSON, CSV or SSP assembly file to edit it. Use when asked to combine, couple, wire or co-simulate FMUs together, to build an FMU container, or to edit or convert an assembly or an SSP file.
 ---
 
@@ -24,15 +24,15 @@ Use the first one available:
    file given by `--state`, created by the first call: pass the same file to
    every call of one assembly, and a new file for a new assembly.
 3. Neither: install the toolbox with
-   `pip install "fmu-manipulation-toolbox>=2.1a1"`
-   (`"fmu-manipulation-toolbox[mcp]>=2.1a1"` for the MCP server), then use
+   `pip install "fmu-manipulation-toolbox>=2.1"`
+   (`"fmu-manipulation-toolbox[mcp]>=2.1"` for the MCP server), then use
    `fmutool-agent`.
 
-**Too old?** This skill needs fmu-manipulation-toolbox **2.1a1 or later**.
+**Too old?** This skill needs fmu-manipulation-toolbox **2.1 or later**.
 When the MCP server has no `save_assembly` tool, or `fmutool-agent` is missing
 or does not list `save_assembly`, the installed toolbox is older: say so (with
 the `version` printed by `fmutool-agent list-tools`, if any) and upgrade it with
-`pip install --upgrade "fmu-manipulation-toolbox>=2.1a1"`.
+`pip install --upgrade "fmu-manipulation-toolbox>=2.1"`.
 
 ## Procedure
 

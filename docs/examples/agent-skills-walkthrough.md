@@ -27,7 +27,7 @@ In a virtual environment:
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install "fmu-manipulation-toolbox[mcp]>=2.1a1"   # the version the skills need
+pip install "fmu-manipulation-toolbox[mcp]>=2.1"   # the version the skills need
 fmutool-mcp --help                   # the MCP server the plugin starts
 fmutool-agent list-tools             # the same tools, as a command line
 ```
@@ -39,8 +39,8 @@ fmutool-agent list-tools             # the same tools, as a command line
 In Claude Code:
 
 ```
-/plugin marketplace add grouperenault/fmutool
-/plugin install fmutool@fmutool
+/plugin marketplace add grouperenault/fmu_manipulation_toolbox
+/plugin install fmu-manipulation-toolbox@fmutool
 ```
 
 Restart Claude Code, then check:
@@ -250,20 +250,20 @@ One file per assembly; delete it to start over.
 3. In a conversation, attach the FMUs and write the same requests as above.
 
 The agent runs in a sandbox without MCP server: following the skills, it installs the toolbox
-(`pip install "fmu-manipulation-toolbox>=2.1a1"`, which needs network access from the sandbox) and uses `fmutool-agent`.
+(`pip install "fmu-manipulation-toolbox>=2.1"`, which needs network access from the sandbox) and uses `fmutool-agent`.
 It gives back the FMUs it wrote as files to download.
 
 ## With other agents
 
 Any agent able to read files and run commands can use the skills: they are Markdown files
-(`plugins/fmutool/skills/*/SKILL.md`, and the shared `plugins/fmutool/references/fmi-reference.md`). Point the
+(`plugins/fmu-manipulation-toolbox/skills/*/SKILL.md`, and the shared `plugins/fmu-manipulation-toolbox/references/fmi-reference.md`). Point the
 agent at them in its instructions, for example in an `AGENTS.md` file:
 
 ```markdown
 For any request about FMUs (.fmu files), first read the matching skill and follow it:
-- inspect an FMU: plugins/fmutool/skills/fmu-inspect/SKILL.md
-- rename, remove or filter ports: plugins/fmutool/skills/fmu-edit/SKILL.md
-- build an FMU container: plugins/fmutool/skills/fmu-container/SKILL.md
+- inspect an FMU: plugins/fmu-manipulation-toolbox/skills/fmu-inspect/SKILL.md
+- rename, remove or filter ports: plugins/fmu-manipulation-toolbox/skills/fmu-edit/SKILL.md
+- build an FMU container: plugins/fmu-manipulation-toolbox/skills/fmu-container/SKILL.md
 ```
 
 An agent with an MCP client can also be given the server directly (`fmutool-mcp`, see
@@ -275,7 +275,8 @@ the skills then add the procedures on top of the tools.
 - **Name the files, describe the goal.** *"Couple these two FMUs so that the ball bounces"* is enough: the agent
   reads the ports itself. Do not dictate port names you are not sure of; the agent checks them anyway.
 - **Expect confirmations.** Renaming, removing ports, removing an FMU from the assembly and writing the container
-  are confirmed before they happen: it is part of the skills.
+  are confirmed before they happen, even when your request already names the output file: the agent shows what it
+  is going to do and waits for your yes. It is part of the skills.
 - **Ask for the evidence.** *"Show me the ports you are going to remove"*, *"what did the lint say?"*: the
   agent quotes the results of the tools.
 - **Large FMUs.** On an FMU with thousands of ports, ask with filters in mind (*"the real inputs of the engine

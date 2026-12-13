@@ -121,6 +121,7 @@ class OperationSemanticCheck(OperationAbstract):
 
     - variable names (and FMI-3 alias names) are unique;
     - FMI-3 value references are unique;
+    - exactly one FMI-3 variable has `causality="independent"` (FMI-2 allows none: `time` is then implicit);
     - allowed combinations of `causality` and `variability`; only `Real`
       (FMI-2) or `Float32`/`Float64` (FMI-3) variables are continuous;
     - allowed values of `initial` for each combination;
@@ -188,6 +189,7 @@ class OperationSemanticCheck(OperationAbstract):
         self.check_unique_names(md, ports)
         if md.fmi_version == 3:
             self.check_unique_value_references(ports)
+            self.check_independent(ports)
         for port in ports:
             if port.fmi_type is None:
                 continue
@@ -227,6 +229,12 @@ class OperationSemanticCheck(OperationAbstract):
                 self.error(f"valueReference {vr} is used by '{seen[vr]}' and '{port.get('name')}' (FMI-3 §2.4.7.4).")
             else:
                 seen[vr] = port.get("name")
+
+    def check_independent(self, ports: list[ModelVariable]):
+        independents = [port.get("name") for port in ports if port.causality == "independent"]
+        if len(independents) != 1:
+            self.error(f"Exactly one variable must have causality='independent', "
+                       f"{'none has' if not independents else 'found: ' + ', '.join(independents)} (FMI-3 §2.4.7.4).")
 
     def check_variability(self, fmi_version: int, port: ModelVariable, causality: str, variability: str,
                           section: str):

@@ -74,10 +74,10 @@ pip install "fmu-manipulation-toolbox[mcp]"
 ```
 
 With Claude Code, the `fmutool` plugin adds skills to inspect FMUs, edit their interface and build containers
-([Agent skills](docs/user-guide/agent-skills.md)); they need version 2.1a1 or later of the toolbox:
+([Agent skills](docs/user-guide/agent-skills.md)); they need version 2.1 or later of the toolbox:
 
 ```
-/plugin install fmutool --marketplace grouperenault/fmutool
+/plugin install fmu-manipulation-toolbox --marketplace grouperenault/fmu_manipulation_toolbox
 ```
 
 

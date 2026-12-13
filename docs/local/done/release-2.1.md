@@ -1,7 +1,7 @@
 # Plan: release 2.1
 
 **Created**: 22 November 2026 — **Revised**: 11 December 2026 (scope of the release, fixes, communication repository)
-— **Status**: draft, decisions taken, steps 2 to 11 to do — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
+— **Status**: done (11 December 2026), but the tag `V2.1` (by the user) — **Branch**: `release/2.1`, from `integration` (D1) — **Roadmap**:
 Version 2.1 — **Origin**: documentation audit before 2.1 (16 November 2026, the file `docs/local/doc_audit_2.1.md`,
 deleted once this plan existed)
 
@@ -251,10 +251,17 @@ Commit message: `Doc: features merged after the audit of 16 November 2026; scree
 
 ### Step 7 — Pre-release `V2.1rc1` (D11)
 
-- Tag `V2.1rc1` by the user (`tools/check_release_tag.py`), package checked on TestPyPI / PyPI as for `V2.1a2`.
+- Tag `V2.1rc1` by the user, checked by `python tools/check_release_tag.py V2.1rc1` on the tag checked out
+  (`--no-scm`: the name only); the release workflow checks it again and publishes on PyPI (not TestPyPI); the
+  package checked with `pip install --pre "fmu-manipulation-toolbox==2.1rc1"`.
+
+*In progress (11 December 2026): `V2.1rc1` tagged by the user on `8826b1eb` (merge of `release/2.1` into
+`integration`), release workflow running.*
 - Fixes found on the rc: one commit each, before step 8.
 
 ### Step 8 — Minimum version 2.1 (O3, D5)
+
+*Done (11 December 2026): every occurrence of the table of O3; `plugin.json` `2.1.0`; the plugin version test accepts a final release; `test_agent_skills.py` and `test_release_tag.py` pass.*
 
 - `MIN_TOOLBOX_VERSION = "2.1"`; `test_the_plugin_version_follows_the_toolbox_it_needs` accepts a final release.
 - Every occurrence of the table of O3; `plugin.json`: `"version": "2.1.0"`.
@@ -263,6 +270,8 @@ Commit message: `Agent skills: they need fmu-manipulation-toolbox 2.1`
 
 ### Step 9 — Launcher screenshot (O4, D6)
 
+*Done (11 December 2026): `tools/screenshots.py --launcher-version 2.1 launcher`; only the line of the version changed in `docs/gui-launcher.png`.*
+
 - `tools/screenshots.py`: option forcing the displayed version (D6), used for `docs/gui-launcher.png` only; the
   image checked (version `2.1`, nothing else changed).
 
@@ -270,10 +279,14 @@ Commit message: `Screenshot of the launcher with version 2.1`
 
 ### Step 10 — LinkedIn PDF (O5, D7) — no commit in the toolbox
 
+*Done (11 December 2026): 7 slides and their PDF in `release-2.1/linkedin/`, commit `23c5688` of `fmu_manipulation_communication`. No slide for the Simulink export (alpha), decided by the user.*
+
 - `python tools/make_carousel.py --linkedin --out ~/Devel/fmu_manipulation_communication/release-2.1/linkedin`
   (needs `pip install segno`); committed there.
 
 ### Step 11 — User documentation, changelog
+
+*Done (11 December 2026): `CHANGELOG.md` *Upstream* → *Version 2.1* (no date, as 2.0, decided by the user), F1 to F3, the skills need 2.1; FMI-LS-BUS `v1.3.0-rc.1` was already in the changelog and in `whats-new.md`; `contributing.md` (D3, `--launcher-version`); walkthrough (D9); roadmap ticked; no version of PySide6 excluded, `installation.md` unchanged. `mkdocs build --strict` clean; 3022 tests passed, 3 skipped.*
 
 - `CHANGELOG.md`: *Upstream* → *Version 2.1* with its date; F1 to F3 and the PySide6 result of step 4; FMI-LS-BUS
   up to `v1.3.0-rc.1` (O6).
