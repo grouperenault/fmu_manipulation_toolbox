@@ -148,7 +148,7 @@ This installs the package in development mode (see [Step 4](#step-4-install-the-
 | Extra | Contents |
 |-------|----------|
 | *(none)* | `xmlschema`, `elementpath`, `colorama`: CLI and Python API |
-| `gui` | `PySide6`: graphical tools |
+| `gui` | `PySide6` (older than 6.10 below Python 3.12): graphical tools |
 | `mcp` | `fastmcp`, `uvicorn`: MCP server and AI Assistant |
 | `test` | `pytest`, `pytest-qt`, `pytest-cov`, `anybadge`, `fmpy`, `numpy`, `PySide6` |
 | `lint` | `ruff`, `mypy`, `types-colorama`: static checks of the sources (see `CONTRIBUTING.md`) |

@@ -349,6 +349,17 @@ pip install "fmu-manipulation-toolbox[gui]"
 sudo apt-get install libxcb-cursor0
 ```
 
+### Interface Crashes
+
+**Problem:** With Python 3.10 or 3.11, a GUI tool stops with
+`Fatal Python error: none_dealloc: deallocating None`.
+
+**Solution:** PySide6 6.10 and newer miscount the references of `None` below Python 3.12. Install a PySide6
+older than 6.10, or use Python 3.12 or newer:
+```bash
+pip install "PySide6 >= 6.8, < 6.10"
+```
+
 ### Interface is Frozen
 
 While an operation runs (or the FMU is saved), the mouse shows the wait cursor and the window does not respond.

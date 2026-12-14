@@ -1,6 +1,17 @@
 # FMU Manipulation Toolbox changelog
 This package was formerly known as `fmutool`.
 
+# Version 2.1.1
+
+Changes since 2.1, with the same legend as 2.0.
+
+## Graphical User Interfaces
+
+- 🟠 **FIXED** crash of the graphical tools with Python 3.10 and 3.11 (`Fatal Python error: none_dealloc: deallocating
+  None`, e.g. when an FMU is added in the Container Builder): PySide6 6.10 and newer miscount the references of `None`
+  below Python 3.12, where `None` is not immortal. The `gui` and `test` extras require a PySide6 older than 6.10 below
+  Python 3.12. See [Troubleshooting](docs/user-guide/fmutool/gui-usage.md#interface-crashes).
+
 # Version 2.1
 
 Changes since 2.0, with the same legend as 2.0.

@@ -55,11 +55,15 @@ gui = [
     # Only needed by `fmu_manipulation_toolbox.gui.*` (fmutool-gui, fmueditor, fmucontainer-gui,
     # fmutoolbox launcher). The CLI (`fmutool`, `fmucontainer`, `fmusplit`, `datalog2pcap`) and the
     # Python API never import PySide6.
-    "PySide6 >= 6.8.0",
+    # Below Python 3.12 (where None is not immortal), PySide6 6.10 and newer miscount the references of None:
+    # the GUI ends with "Fatal Python error: none_dealloc: deallocating None".
+    "PySide6 >= 6.8.0, < 6.10; python_version < '3.12'",
+    "PySide6 >= 6.8.0; python_version >= '3.12'",
 ]
 test = [
-    # pytest-qt exercises the GUI, so PySide6 is required here too.
-    "PySide6 >= 6.8.0",
+    # pytest-qt exercises the GUI, so PySide6 is required here too (same bounds as the `gui` extra).
+    "PySide6 >= 6.8.0, < 6.10; python_version < '3.12'",
+    "PySide6 >= 6.8.0; python_version >= '3.12'",
     "pytest >= 9.0.3",
     "pytest-qt >= 4.4.0",
     "pytest-cov >= 7.0.0",
