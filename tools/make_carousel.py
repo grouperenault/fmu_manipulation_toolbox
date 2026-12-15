@@ -271,7 +271,7 @@ def cover(p, n, total):
 def tools(p, n, total):
     background(p, BLUE, n, total)
     y = title_block(p, 110, "THE TOOLBOX", BLUE, "Three tools, one toolbox",
-                    "Graphical interfaces, command line and Python API, for FMI-2 and FMI-3 FMUs.")
+                    "Graphical interfaces, command line and Python API and AI agents for FMI-2 and FMI-3 FMUs.")
     entries = (("fmutool.png", "FMU Tool", "summarise, check, rename or remove ports, compile sources, add remoting"),
                ("fmueditor.png", "FMU Editor", "edit names, descriptions and experiment settings"),
                ("fmucontainer.png", "FMU Container Builder", "combine FMUs into one FMU, graphically"))
@@ -335,9 +335,9 @@ def ls_bus(p, n, total):
 def ls_xcp(p, n, total):
     background(p, PURPLE, n, total)
     y = title_block(p, 110, "NEW · FMI-LS-XCP", PURPLE, "Measure and calibrate inside a container",
-                    "The XCP services of the embedded FMUs are forwarded: your MCD tool connects to each of them.",
-                    "The FMI standard for FMUs that carry an XCP slave and its A2L file, measured and calibrated "
-                    "like a real ECU.", LIGHT["purple"])
+                    "Your testing and tuning software can connect directly to each virtual component inside "
+                    "the simulation.", "Thanks to industry-standard compatibility, you can measure and adjust "
+                    "these simulated components just as if they were real hardware.", LIGHT["purple"])
     top = y + 10
     tool = QRectF(MARGIN, top + 115, 260, 170)
     box(p, tool, "MCD tool", "XCP master", PANEL)
@@ -393,7 +393,7 @@ def ls_ref(p, n, total):
          align=Qt.AlignmentFlag.AlignRight)
     y = code(p, QRectF(MARGIN, plot.bottom() + 36, W - 2 * MARGIN, 140),
              [("fmutool -input model.fmu -check", "each experiment replayed in its own process")]) + 46
-    bullets(p, y, ["rtol 1e-3, atol 1e-6 by default: -ref-rtol, -ref-atol",
+    bullets(p, y, ["Tolerances (relative and absolute) can be tuned.",
                    "The result files of the Reference FMUs too"], LIGHT["green"], size=30, spacing=14)
 
 
