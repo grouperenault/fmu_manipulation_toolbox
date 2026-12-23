@@ -993,6 +993,8 @@ class FMUContainer:
         for input_port_name, input_port in self.inputs.items():
             # Get Start and XML from first connected input
             start = self.start_values.get(input_port.cport_list[0], None)
+            if start is not None and input_port.cport_list[0].port.type_name == "string":
+                start = start.split("\n")[1:]     # format of container.txt ("\n" before each value): the values
             causality = None
             if self.fmi_version == 2 and input_port.cport_list[0].port.causality == "structuralParameter":
                 causality = "parameter"     # set by the container in Configuration Mode

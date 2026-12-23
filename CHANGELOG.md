@@ -12,6 +12,15 @@ Changes since 2.1, with the same legend as 2.0.
   below Python 3.12, where `None` is not immortal. The `gui` and `test` extras require a PySide6 older than 6.10 below
   Python 3.12. See [Troubleshooting](docs/user-guide/fmutool/gui-usage.md#interface-crashes).
 
+## FMU Container
+
+- 🟠 **FIXED** `modelDescription.xml` of an FMI-3 container with a numeric array (exposed or linked, e.g. a
+  `Float64` with a `<Dimension>`): its start values were written as a `<Start>` element instead of the attribute
+  `start`, so the FMU did not validate against the XSD of the standard (checker: `Unexpected child with tag 'Start'`).
+- 🟠 **FIXED** start value of an exposed `String` input set by the container (`start` of the JSON description,
+  `set_start_value`): `modelDescription.xml` gave it with a leading newline (the format of `container.txt`), in FMI-2
+  and FMI-3 containers; the runtime already used the right value.
+
 # Version 2.1
 
 Changes since 2.0, with the same legend as 2.0.

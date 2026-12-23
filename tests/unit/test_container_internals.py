@@ -414,6 +414,31 @@ def test_port_xml_has_no_side_effect():
     assert port.variability is None
 
 
+def test_port_xml_numeric_array_start_attribute():
+    """FMI-3: the start values of a numeric array are the attribute `start`, not <Start> elements (XSD)."""
+    port = EmbeddedFMUPort("real64", {"name": "x", "valueReference": 1, "causality": "output", "initial": "exact",
+                                      "start": "0 2000 4000 6000"})
+    port.dimensions = [("start", 4)]
+    variable = port.xml(7, fmi_version=3)
+    assert variable.get("start") == "0 2000 4000 6000"
+    assert [child.tag for child in variable] == ["Dimension"]
+    assert variable.find("Dimension").get("start") == "4"
+
+
+def test_port_xml_string_start_elements():
+    """FMI-3: one <Start> element per value of a string, after the <Dimension> elements; FMI-2: the first value."""
+    port = EmbeddedFMUPort("string", {"name": "s", "valueReference": 1, "causality": "input"})
+    variable = port.xml(7, start=["climb"], fmi_version=3)
+    assert [(child.tag, child.get("value")) for child in variable] == [("Start", "climb")]
+    port.dimensions = [("start", 2)]
+    variable = port.xml(7, start=["a", "b c"], fmi_version=3)
+    assert [(child.tag, child.get("value")) for child in variable] == [("Dimension", None), ("Start", "a"),
+                                                                       ("Start", "b c")]
+    port.dimensions = []
+    variable = port.xml(7, start=["climb"], fmi_version=2)
+    assert variable.find("String").get("start") == "climb"
+
+
 def _fake_fmu(name: str, ports):
     """Just enough of an EmbeddedFMU for the rules API and the container.txt writer."""
     return SimpleNamespace(

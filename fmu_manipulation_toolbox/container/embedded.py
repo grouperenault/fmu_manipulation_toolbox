@@ -121,7 +121,8 @@ class EmbeddedFMUPort:
             vr (int): Value reference to use in the generated XML.
             name (str | None): Override port name. Defaults to `self.name`.
             causality (str | None): Override causality. Defaults to `self.causality`.
-            start (str | None): Override start value. Defaults to `self.start_value`.
+            start (str | list[str] | None): Override start value: the values of a numeric array separated by
+                spaces, or the list of the values of a string array. Defaults to `self.start_value`.
             fmi_version (int): FMI version (`2` or `3`).
             type_name (str | None): Container type of the variable, when it is exposed with another type than the
                 one of the port (a boolean of the other FMI version). Defaults to `self.type_name`.
@@ -168,17 +169,26 @@ class EmbeddedFMUPort:
         }
 
         if fmi_version == 2:
+            if isinstance(start, list):     # string start value: one item per element (a scalar in FMI-2)
+                start = start[0] if start else None
             variable = self._element("ScalarVariable", attrs)
             variable.append(self._element(fmi_type, {"start": start}))
             return variable
 
         elif fmi_version == 3:
-            if self.dimensions or fmi_type in ('String', 'Binary'):
+            if fmi_type in ('String', 'Binary'):
+                # FMI-3: one <Start> element per value, after the <Dimension> elements.
                 variable = self._element(fmi_type, attrs)
                 for dimension in self.dimensions:
                     variable.append(self._element("Dimension", {dimension[0]: dimension[1]}))
                 if start is not None:
-                    variable.append(self._element("Start", {"value": start}))
+                    for value in start if isinstance(start, list) else [start]:
+                        variable.append(self._element("Start", {"value": value}))
+            elif self.dimensions:
+                # FMI-3: the values of a numeric array in the attribute `start`, separated by spaces.
+                variable = self._element(fmi_type, {**attrs, "start": start})
+                for dimension in self.dimensions:
+                    variable.append(self._element("Dimension", {dimension[0]: dimension[1]}))
             else:
                 variable = self._element(fmi_type, {**attrs, "start": start,
                                                     "intervalVariability": self.interval_variability})
